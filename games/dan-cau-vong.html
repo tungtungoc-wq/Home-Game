@@ -48,8 +48,9 @@
 </div>
 
 <script src="../shared/kit.js"></script>
+<script src="../shared/hands.js"></script>
 <script>
-const { Sfx, Motion, camButton, fitCanvas, Particles, toast } = Kit;
+const { Sfx, Motion, Hands, handButton, fitCanvas, Particles, toast } = Kit;
 const $ = id => document.getElementById(id);
 const cv = $('c'), g = fitCanvas(cv);
 
@@ -138,7 +139,7 @@ $('closeSongs').addEventListener('click', () => $('songbox').classList.add('hidd
 $('replay').addEventListener('click', () => startSong(song));
 $('other').addEventListener('click', () => { $('done').classList.add('hidden'); $('songbox').classList.remove('hidden'); });
 $('toFree').addEventListener('click', () => { $('done').classList.add('hidden'); setMode('free'); });
-camButton($('cam'), on => { if (on) toast('Giơ tay lên cao và vẫy vào phím để gõ đàn!'); });
+handButton($('cam'), { hint: 'Đưa đầu ngón trỏ chạm vào phím để gõ đàn, gõ xuống mạnh để đàn lại nốt đó!' });
 
 const active = new Map();
 function barAt(x, y) { return bars().findIndex(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h); }
@@ -172,13 +173,19 @@ function frame(t) {
   last = t;
   const W = innerWidth, H = innerHeight, B = bars();
 
+  const hs = Hands.update(t);
+  for (const h of hs) {
+    const i = barAt(h.tip.x, h.tip.y);
+    if (h.bar !== undefined && i >= 0 && (i !== h.bar || (h.vel.y > 650 && t - (h.strikeT || 0) > 220))) { hit(i); h.strikeT = t; }
+    h.bar = i;
+  }
   if (Motion.on) {
     B.forEach((b, i) => {
       // chỉ nửa trên của phím nhận camera, để thân người đứng yên không gõ nhầm
       const a = Motion.region(b.x, b.y, b.w, b.h * .45);
       camLevel[i] = a;
-      if (a > .22 && camArmed[i]) { hit(i); camArmed[i] = false; }
-      if (a < .08) camArmed[i] = true;
+      if (a > .14 && camArmed[i]) { hit(i); camArmed[i] = false; }
+      if (a < .05) camArmed[i] = true;
     });
   }
   for (let i = 0; i < 8; i++) glow[i] = Math.max(0, glow[i] - dt * 3);
@@ -212,7 +219,7 @@ function frame(t) {
     }
     if (Motion.on && camLevel[i] > .05) {
       g.fillStyle = 'rgba(255,255,255,.35)';
-      g.fillRect(b.x, b.y, b.w, b.h * .45 * Math.min(1, camLevel[i] / .22));
+      g.fillRect(b.x, b.y, b.w, b.h * .45 * Math.min(1, camLevel[i] / .14));
     }
     g.restore();
   });
@@ -233,6 +240,7 @@ function frame(t) {
   g.globalAlpha = 1;
   floaters = floaters.filter(f => f.life > 0);
   parts.draw(g);
+  for (const h of hs) { Hands.drawSkeleton(g, h); Hands.drawTips(g, h, '#ffffff', 13, [8]); }
   requestAnimationFrame(frame);
 }
 setMode('free');

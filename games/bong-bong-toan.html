@@ -47,8 +47,9 @@
 </div>
 
 <script src="../shared/kit.js"></script>
+<script src="../shared/hands.js"></script>
 <script>
-const { Sfx, Say, Motion, camButton, fitCanvas, Particles, best } = Kit;
+const { Sfx, Say, Motion, Hands, handButton, fitCanvas, Particles, best } = Kit;
 const $ = id => document.getElementById(id);
 const cv = $('c'), g = fitCanvas(cv);
 const COLORS = ['#ff5d8f', '#ffc93c', '#2ec4b6', '#4d7cfe', '#9b5de5', '#ff8c42'];
@@ -146,7 +147,7 @@ function endGame() {
 document.querySelectorAll('[data-level]').forEach(b => b.addEventListener('click', () => startGame(+b.dataset.level)));
 $('again').addEventListener('click', () => startGame(level));
 $('change').addEventListener('click', () => { $('end').classList.add('hidden'); $('start').classList.remove('hidden'); });
-camButton($('cam'));
+handButton($('cam'), { hint: 'Giơ tay lên, chạm ngón tay vào quả bóng có đáp án đúng!' });
 
 function drawBalloon(b) {
   const x = b.x + b.dx, y = b.y, r = b.r;
@@ -162,9 +163,9 @@ function drawBalloon(b) {
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,.18)'; g.strokeText(b.value, x, y + 2);
   g.fillText(b.value, x, y + 2);
-  if (b.hold > 0) {
+  if (b.hold > 0 && Motion.on) {
     g.strokeStyle = '#fff'; g.lineWidth = 5;
-    g.beginPath(); g.arc(x, y, r * 1.2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, b.hold / .15)); g.stroke();
+    g.beginPath(); g.arc(x, y, r * 1.2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, b.hold / .08)); g.stroke();
   }
 }
 
@@ -172,6 +173,7 @@ function frame(t) {
   const dt = last ? Math.min(.05, (t - last) / 1000) : 0;
   last = t;
   const W = innerWidth, H = innerHeight;
+  const hs = Hands.update(t);
   if (playing) {
     timeLeft -= dt;
     $('time').textContent = Math.max(0, Math.ceil(timeLeft));
@@ -182,10 +184,13 @@ function frame(t) {
       b.y += b.vy * dt;
       b.phase += dt * 2;
       b.dx = Math.sin(b.phase) * 8;
-      if (Motion.on && !b.popped && b.y < H - b.r) {
-        const a = Motion.region(b.x + b.dx - b.r * .7, b.y - b.r * .7, b.r * 1.4, b.r * 1.4);
-        b.hold = a > .25 ? b.hold + dt : Math.max(0, b.hold - dt * 2);
-        if (b.hold > .15) pop(b);
+      if (b.popped || b.y > H - b.r * .5) continue;
+      // chạm đầu ngón tay hoặc lòng bàn tay vào bóng là vỡ ngay
+      if (hs.some(h => [...h.tips, h.palm].some(p => Math.hypot(p.x - (b.x + b.dx), p.y - b.y) < b.r * 1.1))) { pop(b); continue; }
+      if (Motion.on) {
+        const a = Motion.region(b.x + b.dx - b.r * .8, b.y - b.r * .8, b.r * 1.6, b.r * 1.6);
+        b.hold = a > .14 ? b.hold + dt : Math.max(0, b.hold - dt * 2);
+        if (b.hold > .08) pop(b);
       }
     }
     balloons = balloons.filter(b => !b.popped && b.y > -b.r * 3);
@@ -195,6 +200,7 @@ function frame(t) {
   g.clearRect(0, 0, W, H);
   balloons.forEach(drawBalloon);
   parts.draw(g);
+  for (const h of hs) { Hands.drawSkeleton(g, h); Hands.drawTips(g, h, '#ffc93c', 11, [4, 8, 12, 16, 20]); }
   if (msg) {
     msg.life -= dt;
     g.globalAlpha = Math.max(0, Math.min(1, msg.life * 2));

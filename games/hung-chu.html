@@ -47,8 +47,9 @@
 </div>
 
 <script src="../shared/kit.js"></script>
+<script src="../shared/hands.js"></script>
 <script>
-const { Sfx, Say, Motion, camButton, fitCanvas, Particles, best } = Kit;
+const { Sfx, Say, Motion, Hands, handButton, fitCanvas, Particles, best } = Kit;
 const $ = id => document.getElementById(id);
 const cv = $('c'), g = fitCanvas(cv);
 
@@ -146,7 +147,7 @@ function endGame() {
 document.querySelectorAll('[data-level]').forEach(b => b.addEventListener('click', () => startGame(+b.dataset.level)));
 $('again').addEventListener('click', () => startGame(level));
 $('change').addEventListener('click', () => { $('end').classList.add('hidden'); $('start').classList.remove('hidden'); });
-camButton($('cam'));
+handButton($('cam'), { hint: 'Đưa bàn tay sang trái, sang phải để di chuyển giỏ, hoặc chạm thẳng vào chữ cái!' });
 
 cv.addEventListener('pointermove', e => { basket.target = e.clientX; });
 cv.addEventListener('pointerdown', e => { Sfx.unlock(); basket.target = e.clientX; });
@@ -184,12 +185,13 @@ function frame(t) {
   const W = innerWidth, H = innerHeight;
   basket.w = Math.max(110, Math.min(180, W / 6));
   const by = H - 70;
+  const hs = Hands.update(t);
 
   if (playing) {
     if (keys.ArrowLeft) basket.target -= 600 * dt;
     if (keys.ArrowRight) basket.target += 600 * dt;
-    const c = Motion.centroid();
-    if (c) basket.target = c.x;
+    if (hs.length) basket.target = hs.reduce((s, h) => s + h.palm.x, 0) / hs.length;
+    else { const c = Motion.centroid(.004); if (c) basket.target = c.x; }
     basket.target = Math.max(basket.w / 2, Math.min(W - basket.w / 2, basket.target));
     basket.x += (basket.target - basket.x) * Math.min(1, dt * 12);
 
@@ -198,6 +200,12 @@ function frame(t) {
     for (const l of letters) {
       l.y += l.vy * dt;
       l.rot += dt;
+      if (!l.caught && hs.some(h => [h.tip, h.palm].some(p => Math.hypot(p.x - l.x, p.y - l.y) < 48))) {
+        l.caught = true;
+        catchLetter(l);
+        if (!playing) break;
+        continue;
+      }
       if (!l.caught && l.y > by - 20 && l.y < by + 20 && Math.abs(l.x - basket.x) < basket.w / 2) {
         l.caught = true;
         catchLetter(l);
@@ -239,6 +247,7 @@ function frame(t) {
   g.fillStyle = '#e8a861'; roundRect(-basket.w / 2 - 6, -18, basket.w + 12, 14, 7); g.fill();
   g.restore();
 
+  for (const h of hs) { Hands.drawSkeleton(g, h); Hands.drawTips(g, h, '#ffc93c', 11, [8]); }
   parts.draw(g);
   if (msg) {
     msg.life -= dt;

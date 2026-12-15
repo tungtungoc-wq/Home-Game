@@ -125,8 +125,8 @@
         for (let i = 0; i < GW * GH; i++) g[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
         if (prev) {
           for (let i = 0; i < GW * GH; i++) {
-            const m = Math.abs(g[i] - prev[i]) > 22 ? 1 : 0;
-            act[i] = act[i] * 0.55 + m * 0.45;
+            const m = Math.abs(g[i] - prev[i]) > 15 ? 1 : 0;
+            act[i] = act[i] * 0.5 + m * 0.5;
           }
         }
         prev = g;

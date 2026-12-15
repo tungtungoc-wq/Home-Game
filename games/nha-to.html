@@ -11,6 +11,9 @@
   .target b { font-size: clamp(1.5rem, 4vw, 2.4rem); font-weight: 900; line-height: 1.1; }
   .target small { color: var(--muted); font-weight: 700; }
   .handhint { font-size: 3.5rem; }
+  .how { text-align: left; display: grid; gap: .5rem; margin: 1rem 0 0; padding: 0; list-style: none; color: var(--muted); }
+  .how li { display: flex; gap: .7rem; align-items: center; }
+  .how span { font-size: 1.8rem; width: 2.2rem; text-align: center; flex: none; }
   .hidden { display: none !important; }
   .status { position: fixed; left: 50%; bottom: .8rem; transform: translateX(-50%); z-index: 12; }
 </style>
@@ -34,8 +37,12 @@
     <div class="handhint">🤟🕸️🕷️</div>
     <h1>Nhả Tơ Bắt Nhện</h1>
     <p>Nhện thả tơ đu xuống. Bé bắn tơ trúng <b>con nhện được gọi tên</b> bằng tiếng Anh!</p>
-    <p><b>Bằng tay:</b> bật camera, giơ tay về phía màn hình, duỗi <b>ngón trỏ và ngón út</b> (gập 2 ngón giữa) 🤟 để nhả tơ. Đầu ngón trỏ là tâm ngắm.<br>
-      <b>Bằng chuột / chạm:</b> bấm vào con nhện.</p>
+    <ul class="how">
+      <li><span>🤟</span><div><b>Làm ký hiệu nhả tơ:</b> duỗi ngón trỏ và ngón út, gập 2 ngón giữa. Giữ nguyên thì tơ bắn liên tục.</div></li>
+      <li><span>🖐️</span><div>Hoặc <b>đẩy bàn tay về phía màn hình</b>, tơ phóng ra ngay.</div></li>
+      <li><span>👆</span><div>Ngón trỏ chỉ về đâu, tơ bay về đó. Con nhện gần hướng tay sẽ bị hút tơ vào.</div></li>
+      <li><span>🖱️</span><div>Không có camera: bấm hoặc chạm vào con nhện.</div></li>
+    </ul>
     <div class="choices">
       <button class="btn pink" data-mode="color">Màu sắc<small>red, blue, green…</small></button>
       <button class="btn purple" data-mode="number">Số đếm<small>one, two, three…</small></button>
@@ -57,13 +64,13 @@
 </div>
 
 <script src="../shared/kit.js"></script>
+<script src="../shared/hands.js"></script>
 <script>
 {
-const { Sfx, Say, fitCanvas, Particles, best, toast, openCamera, cameraError } = Kit;
+const { Sfx, Say, Hands, handButton, fitCanvas, Particles, best } = Kit;
 const $ = id => document.getElementById(id);
 const cv = $('c'), g = fitCanvas(cv);
 const ROUND = 60;
-const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const COLORS = [
   { en: 'red', vi: 'màu đỏ', c: '#e63946' }, { en: 'blue', vi: 'xanh dương', c: '#3a86ff' },
   { en: 'green', vi: 'xanh lá', c: '#2a9d8f' }, { en: 'yellow', vi: 'màu vàng', c: '#ffbe0b' },
@@ -107,20 +114,40 @@ function spawn() {
   let x, tries = 0;
   do { x = rnd(r * 2, W - r * 2); tries++; } while (tries < 20 && alive.some(s => Math.abs(s.x - x) < r * 3));
   spiders.push({
-    x, y: -r * 2, r, color, num, top: 0,
+    x, y: -r * 2, r, color, num,
     stopY: H * (.32 + Math.random() * .4), vy: 90 + Math.random() * 60,
-    stay: 4 + Math.random() * 4, state: 'down', t: Math.random() * 10, caught: false, cy: 0,
+    stay: 4 + Math.random() * 4, state: 'down', t: Math.random() * 10, caught: false,
   });
 }
 
 // ---------- Bắn tơ ----------
-function fire(x, y, fromX, fromY) {
+// Tìm con nhện gần hướng tay nhất (trong hình nón ~40°) để hút tơ vào
+function assist(from, dir) {
+  let best = null, bestSc = -1;
+  for (const s of spiders) {
+    if (s.caught) continue;
+    const vx = s.x - from.x, vy = s.y - from.y, vd = Math.hypot(vx, vy) || 1;
+    const cos = (vx * dir.x + vy * dir.y) / vd;
+    if (cos < .77) continue;
+    const sc = cos * 1.6 - vd / Math.max(innerWidth, innerHeight);
+    if (sc > bestSc) { bestSc = sc; best = s; }
+  }
+  return best;
+}
+function shootDir(from, dir) {
+  const s = assist(from, dir);
+  const far = Math.max(innerWidth, innerHeight) * 1.1;
+  fire(from, s ? { x: s.x, y: s.y } : { x: from.x + dir.x * far, y: from.y + dir.y * far }, !!s);
+}
+function fire(from, to, aimed = true) {
   Sfx.tone(900, .12, 'triangle', .15); Sfx.tone(1400, .08, 'sine', .08, .04);
-  shots.push({ x0: fromX, y0: fromY, x, y, t: 0, dur: .16 });
+  const len = Math.hypot(to.x - from.x, to.y - from.y);
+  shots.push({ x0: from.x, y0: from.y, x: to.x, y: to.y, t: 0, dur: Math.min(.28, .08 + len / 4000), aimed, twist: Math.random() * 6 });
 }
 function landShot(s) {
+  if (!s.aimed && (s.x < -50 || s.y < -50 || s.x > innerWidth + 50 || s.y > innerHeight + 50)) { Sfx.tone(300, .1, 'sine', .08); return; }
   const R = Math.max(55, innerWidth / 18);
-  nets.push({ x: s.x, y: s.y, r: 0, R, life: 1 });
+  nets.push({ x: s.x, y: s.y, r: 0, R, life: 1, rot: Math.random() * 6 });
   let hitAny = false;
   for (const sp of spiders) {
     if (sp.caught || Math.hypot(sp.x - s.x, sp.y - s.y) > R + sp.r * .5) continue;
@@ -143,106 +170,14 @@ function landShot(s) {
   $('score').textContent = score;
 }
 
-// ---------- Nhận diện tay (MediaPipe, chạy ngay trên máy) ----------
-let video = null, stream = null, landmarker = null, lastVideoTime = -1, hands = [], camOn = false;
-const status = $('status');
-function setStatus(t) { status.textContent = t; status.classList.toggle('hidden', !t); }
-
-async function loadLandmarker() {
-  const { FilesetResolver, HandLandmarker } = await import(MP + '/vision_bundle.mjs');
-  const fileset = await FilesetResolver.forVisionTasks(MP + '/wasm');
-  const opts = (path, delegate) => ({
-    baseOptions: { modelAssetPath: path, delegate }, runningMode: 'VIDEO', numHands: 2,
-    minHandDetectionConfidence: .5, minHandPresenceConfidence: .5, minTrackingConfidence: .5,
-  });
-  const paths = ['../shared/models/hand_landmarker.task',
-    'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'];
-  let err;
-  for (const p of paths) for (const d of ['GPU', 'CPU']) {
-    try { return await HandLandmarker.createFromOptions(fileset, opts(p, d)); } catch (e) { err = e; }
-  }
-  throw err;
-}
-
-async function camStart() {
-  const btn = $('cam');
-  btn.disabled = true; btn.textContent = 'Đang mở camera…';
-  try {
-    stream = await openCamera();
-  } catch (e) {
-    console.warn('Camera:', e);
-    btn.disabled = false; btn.textContent = '📷 Bật camera';
-    toast(cameraError(e), 9000);
-    return;
-  }
-  video = document.createElement('video');
-  video.className = 'cam-video'; video.playsInline = true; video.muted = true; video.srcObject = stream;
-  video.style.opacity = '.35';
-  document.body.prepend(video);
-  await video.play();
-  camOn = true;
-  btn.disabled = false; btn.textContent = '📷 Tắt camera'; btn.classList.add('active');
-  if (!landmarker) {
-    setStatus('⏳ Đang tải bộ nhận diện bàn tay…');
-    try { landmarker = await loadLandmarker(); }
-    catch (e) {
-      console.warn('HandLandmarker:', e);
-      setStatus('');
-      toast('Không tải được bộ nhận diện bàn tay. Lần đầu chơi cần có Internet. Bé vẫn chơi được bằng chuột.', 9000);
-      return;
-    }
-  }
-  setStatus('🤟 Giơ tay lên và duỗi ngón trỏ + ngón út để nhả tơ');
-  setTimeout(() => { if (camOn) setStatus(''); }, 6000);
-}
-function camStop() {
-  camOn = false; hands = [];
-  if (stream) stream.getTracks().forEach(t => t.stop());
-  if (video) video.remove();
-  video = null; stream = null;
-  const btn = $('cam'); btn.textContent = '📷 Bật camera'; btn.classList.remove('active');
-  setStatus('');
-}
-$('cam').addEventListener('click', () => { Sfx.unlock(); camOn ? camStop() : camStart(); });
-
-function layout() {
-  const sw = innerWidth, sh = innerHeight, vw = video.videoWidth || 640, vh = video.videoHeight || 480;
-  const s = Math.max(sw / vw, sh / vh), dw = vw * s, dh = vh * s;
-  return { ox: (sw - dw) / 2, oy: (sh - dh) / 2, dw, dh };
-}
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-function extended(lm, tip, pip) { return dist(lm[0], lm[tip]) > dist(lm[0], lm[pip]) * 1.12; }
-function isWebSign(lm) {
-  return extended(lm, 8, 6) && extended(lm, 20, 18) && !extended(lm, 12, 10) && !extended(lm, 16, 14);
-}
-
-function trackHands(now) {
-  if (!camOn || !landmarker || !video || video.readyState < 2 || video.currentTime === lastVideoTime) return;
-  lastVideoTime = video.currentTime;
-  let res;
-  try { res = landmarker.detectForVideo(video, now); } catch (e) { return; }
-  const L = layout();
-  const seen = (res.landmarks || []).map(lm => {
-    const toScreen = p => ({ x: L.ox + (1 - p.x) * L.dw, y: L.oy + p.y * L.dh }); // lật gương
-    const tip = toScreen(lm[8]), wrist = toScreen(lm[0]);
-    return { x: tip.x, y: tip.y, wx: wrist.x, wy: wrist.y, sign: isWebSign(lm) };
-  });
-  // ghép với tay cũ để giữ trạng thái (chống rung, thời gian hồi)
-  hands = seen.map(h => {
-    const old = hands.reduce((b, o) => (!b || Math.hypot(o.x - h.x, o.y - h.y) < Math.hypot(b.x - h.x, b.y - h.y)) ? o : b, null);
-    const near = old && Math.hypot(old.x - h.x, old.y - h.y) < 200;
-    const sx = near ? old.sx + (h.x - old.sx) * .5 : h.x, sy = near ? old.sy + (h.y - old.sy) * .5 : h.y;
-    const signFrames = h.sign ? (near ? old.signFrames : 0) + 1 : 0;
-    return { ...h, sx, sy, signFrames, cool: near ? old.cool : 0 };
-  });
-}
+handButton($('cam'), { hint: 'Giơ tay về phía màn hình, làm ký hiệu 🤟 hoặc đẩy tay tới để nhả tơ!' });
 
 // ---------- Chuột / chạm ----------
 cv.addEventListener('pointermove', e => { mouse = { x: e.clientX, y: e.clientY, on: e.pointerType === 'mouse' }; });
 cv.addEventListener('pointerdown', e => {
   Sfx.unlock();
   if (!playing) return;
-  fire(e.clientX, e.clientY, innerWidth / 2, innerHeight + 10);
+  fire({ x: innerWidth / 2, y: innerHeight + 10 }, { x: e.clientX, y: e.clientY });
 });
 
 // ---------- Vòng chơi ----------
@@ -279,15 +214,14 @@ function drawSpider(s, t) {
     for (let i = -3; i <= 3; i++) { g.beginPath(); g.moveTo(x - r * .9, y + i * r * .3); g.quadraticCurveTo(x, y + i * r * .3 + 8, x + r * .9, y + i * r * .3 - 4); g.stroke(); }
     return;
   }
-  const col = s.color.c;
   g.strokeStyle = '#2b2350'; g.lineWidth = Math.max(3, r * .12); g.lineCap = 'round';
   for (let side = -1; side <= 1; side += 2) for (let i = 0; i < 4; i++) {
     const a = (-.6 + i * .4) + Math.sin(t * 8 + i + s.t) * .12 * (s.state === 'down' ? 1 : .4);
-    const kx = x + side * r * 1.1, ky = y + Math.sin(a) * r * 1.0;
+    const kx = x + side * r * 1.1, ky = y + Math.sin(a) * r;
     g.beginPath(); g.moveTo(x + side * r * .4, y + (i - 1.5) * r * .2);
     g.quadraticCurveTo(kx, ky - r * .5, x + side * r * 1.6, y + (i - 1.5) * r * .5 + r * .4); g.stroke();
   }
-  g.fillStyle = col;
+  g.fillStyle = s.color.c;
   g.beginPath(); g.ellipse(x, y + r * .15, r * .8, r * .9, 0, 0, Math.PI * 2); g.fill();
   g.beginPath(); g.arc(x, y - r * .75, r * .5, 0, Math.PI * 2); g.fill();
   g.fillStyle = '#fff';
@@ -310,21 +244,124 @@ function drawWebCorner(W) {
   }
 }
 
+// Mạng nhện bung ra nơi tơ chạm
 function drawNet(n) {
+  g.save();
   g.globalAlpha = Math.max(0, n.life);
-  g.strokeStyle = '#6e6080'; g.lineWidth = 2.2;
-  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; g.beginPath(); g.moveTo(n.x, n.y); g.lineTo(n.x + Math.cos(a) * n.r, n.y + Math.sin(a) * n.r); g.stroke(); }
-  for (let k = 1; k <= 3; k++) {
+  g.translate(n.x, n.y); g.rotate(n.rot);
+  const spokes = 10;
+  g.lineWidth = 4; g.strokeStyle = 'rgba(80,60,100,.35)';
+  for (let i = 0; i < spokes; i++) { const a = i * Math.PI * 2 / spokes; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a) * n.r, Math.sin(a) * n.r); g.stroke(); }
+  g.lineWidth = 2; g.strokeStyle = '#fff';
+  for (let i = 0; i < spokes; i++) { const a = i * Math.PI * 2 / spokes; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a) * n.r, Math.sin(a) * n.r); g.stroke(); }
+  for (let k = 1; k <= 4; k++) {
+    const rr = n.r * k / 4;
     g.beginPath();
-    for (let i = 0; i <= 8; i++) { const a = i * Math.PI / 4, rr = n.r * k / 3; const px = n.x + Math.cos(a) * rr, py = n.y + Math.sin(a) * rr; i ? g.lineTo(px, py) : g.moveTo(px, py); }
+    for (let i = 0; i <= spokes; i++) {
+      const a0 = (i - 1) * Math.PI * 2 / spokes, a1 = i * Math.PI * 2 / spokes, am = (a0 + a1) / 2;
+      const p1 = { x: Math.cos(a1) * rr, y: Math.sin(a1) * rr };
+      if (i === 0) { g.moveTo(p1.x, p1.y); continue; }
+      g.quadraticCurveTo(Math.cos(am) * rr * .85, Math.sin(am) * rr * .85, p1.x, p1.y); // võng vào trong
+    }
     g.stroke();
   }
-  g.globalAlpha = 1;
+  g.restore();
 }
 
-function drawAim(x, y, ready, color = '#2b2350') {
-  g.strokeStyle = color; g.lineWidth = 3;
-  g.beginPath(); g.arc(x, y, ready ? 22 : 16, 0, Math.PI * 2); g.stroke();
+// Sợi tơ xoắn bay từ tay ra
+function drawStrand(s) {
+  const k = Math.min(1, s.t / s.dur);
+  const ex = s.x0 + (s.x - s.x0) * k, ey = s.y0 + (s.y - s.y0) * k;
+  const dx = ex - s.x0, dy = ey - s.y0, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+  const fade = s.done ? Math.max(0, 1 - (s.t - s.dur) / .2) : 1;
+  g.save();
+  g.globalAlpha = fade;
+  g.lineCap = 'round';
+  g.strokeStyle = 'rgba(80,60,100,.45)'; g.lineWidth = 7;
+  g.beginPath(); g.moveTo(s.x0, s.y0); g.lineTo(ex, ey); g.stroke();
+  g.strokeStyle = '#fff'; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(s.x0, s.y0); g.lineTo(ex, ey); g.stroke();
+  // hai sợi mảnh xoắn quanh sợi chính
+  g.lineWidth = 1.5; g.strokeStyle = 'rgba(255,255,255,.9)';
+  for (const ph of [0, Math.PI]) {
+    g.beginPath();
+    for (let i = 0; i <= 24; i++) {
+      const u = i / 24, w = Math.sin(u * L / 18 + s.twist + ph) * 4;
+      const px = s.x0 + dx * u + nx * w, py = s.y0 + dy * u + ny * w;
+      i ? g.lineTo(px, py) : g.moveTo(px, py);
+    }
+    g.stroke();
+  }
+  if (!s.done) { g.fillStyle = '#fff'; g.beginPath(); g.arc(ex, ey, 8, 0, Math.PI * 2); g.fill(); }
+  g.restore();
+}
+
+// Bàn tay của bé: khung xương, máy bắn tơ ở cổ tay, tơ quấn ngón khi làm ký hiệu, tia ngắm
+function drawHand(h, t) {
+  const P = h.pts, S = h.size, ready = h.sign;
+  Hands.drawSkeleton(g, h, ready ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.7)', Math.max(3, S * .06));
+
+  // máy bắn tơ quấn quanh cổ tay
+  const ax = P[9].x - P[0].x, ay = P[9].y - P[0].y, ang = Math.atan2(ay, ax);
+  g.save();
+  g.translate(P[0].x + ax * .08, P[0].y + ay * .08); g.rotate(ang);
+  const bw = S * .32, bh = S * .62;
+  g.fillStyle = '#c1121f';
+  g.beginPath(); g.roundRect(-bw / 2, -bh / 2, bw, bh, bw * .35); g.fill();
+  g.fillStyle = '#1d3557';
+  g.beginPath(); g.roundRect(-bw * .18, -bh / 2, bw * .36, bh, 3); g.fill();
+  g.fillStyle = ready ? '#ffe066' : '#adb5bd';
+  g.beginPath(); g.arc(bw * .55, 0, S * .09, 0, Math.PI * 2); g.fill(); // nút bấm
+  g.restore();
+
+  // vòng ngắm ở lòng bàn tay
+  const pulse = .5 + .5 * Math.sin(t / 160);
+  g.lineWidth = 3;
+  g.strokeStyle = ready ? '#e63946' : 'rgba(58,134,255,.9)';
+  g.beginPath(); g.arc(h.palm.x, h.palm.y, S * .45 + (ready ? pulse * 6 : 0), 0, Math.PI * 2); g.stroke();
+
+  if (ready) {
+    // tơ quấn giữa lòng bàn tay, ngón trỏ và ngón út
+    g.save();
+    g.globalAlpha = .65 + pulse * .35;
+    g.strokeStyle = '#fff'; g.lineWidth = 1.6;
+    const anchors = [P[8], P[7], P[20], P[19], P[4]];
+    for (const a of anchors) {
+      g.beginPath(); g.moveTo(h.palm.x, h.palm.y);
+      g.quadraticCurveTo((h.palm.x + a.x) / 2 + Math.sin(t / 120 + a.x) * 4, (h.palm.y + a.y) / 2, a.x, a.y); g.stroke();
+    }
+    for (const [a, b] of [[P[8], P[20]], [P[7], P[19]], [P[6], P[18]]]) {
+      g.beginPath(); g.moveTo(a.x, a.y);
+      g.quadraticCurveTo((a.x + b.x) / 2 + h.dir.x * -S * .15, (a.y + b.y) / 2 + h.dir.y * -S * .15, b.x, b.y); g.stroke();
+    }
+    // giọt sương lấp lánh trên tơ
+    g.fillStyle = '#fff';
+    for (let i = 0; i < 5; i++) {
+      const a = anchors[i], u = (Math.sin(t / 300 + i * 1.7) + 1) / 2;
+      g.beginPath(); g.arc(h.palm.x + (a.x - h.palm.x) * u, h.palm.y + (a.y - h.palm.y) * u, 2.2, 0, Math.PI * 2); g.fill();
+    }
+    g.restore();
+  }
+
+  // tia ngắm theo hướng ngón trỏ
+  const reach = Math.max(innerWidth, innerHeight) * .55;
+  g.save();
+  g.setLineDash([10, 12]); g.lineDashOffset = -t / 30;
+  g.strokeStyle = ready ? 'rgba(230,57,70,.75)' : 'rgba(43,35,80,.35)'; g.lineWidth = 2.5;
+  g.beginPath(); g.moveTo(h.palm.x, h.palm.y); g.lineTo(h.palm.x + h.dir.x * reach, h.palm.y + h.dir.y * reach); g.stroke();
+  g.restore();
+
+  // khoanh con nhện sẽ bị hút tơ
+  const s = assist(h.palm, h.dir);
+  if (s) {
+    g.strokeStyle = ready ? '#e63946' : 'rgba(43,35,80,.45)'; g.lineWidth = 3;
+    g.beginPath(); g.arc(s.x, s.y, s.r * 1.7 + pulse * 4, 0, Math.PI * 2); g.stroke();
+  }
+}
+
+function drawAim(x, y) {
+  g.strokeStyle = '#2b2350'; g.lineWidth = 3;
+  g.beginPath(); g.arc(x, y, 16, 0, Math.PI * 2); g.stroke();
   g.beginPath(); g.moveTo(x - 30, y); g.lineTo(x - 10, y); g.moveTo(x + 10, y); g.lineTo(x + 30, y);
   g.moveTo(x, y - 30); g.lineTo(x, y - 10); g.moveTo(x, y + 10); g.lineTo(x, y + 30); g.stroke();
 }
@@ -333,7 +370,7 @@ function frame(t) {
   const dt = last ? Math.min(.05, (t - last) / 1000) : 0;
   last = t;
   const W = innerWidth, H = innerHeight, ts = t / 1000;
-  trackHands(t);
+  const hs = Hands.update(t);
 
   if (playing) {
     timeLeft -= dt;
@@ -342,21 +379,24 @@ function frame(t) {
     spawnT -= dt;
     if (spawnT <= 0) { spawn(); spawnT = 1.1; }
     for (const s of spiders) {
-      if (s.caught) { s.cy += dt * 140; s.y -= dt * 140; continue; }
+      if (s.caught) { s.y -= dt * 140; continue; }
       if (s.state === 'down') { s.y += s.vy * dt; if (s.y >= s.stopY) { s.y = s.stopY; s.state = 'stay'; } }
       else if (s.state === 'stay') { s.stay -= dt; if (s.stay <= 0) s.state = 'up'; }
       else s.y -= s.vy * 1.3 * dt;
     }
     spiders = spiders.filter(s => s.y > -s.r * 3 || s.state === 'down');
-    // tay bắn tơ: giữ ký hiệu 🤟 vài khung hình để chắc chắn, giữ tiếp sẽ bắn liên tục
-    for (const h of hands) {
-      h.cool = Math.max(0, h.cool - dt);
-      if (h.signFrames >= 2 && h.cool <= 0) { fire(h.sx, h.sy, h.wx, h.wy + 40); h.cool = .55; }
+    // bắn: vừa làm ký hiệu, giữ ký hiệu (bắn liên tục), hoặc đẩy tay về phía màn hình
+    for (const h of hs) {
+      const since = t - (h.lastShot || 0);
+      if (since > 260 && (h.signStart || h.thrust || (h.sign && since > 520))) {
+        h.lastShot = t;
+        shootDir(h.palm, h.dir);
+      }
     }
   }
   for (const s of shots) { s.t += dt; if (s.t >= s.dur && !s.done) { s.done = true; landShot(s); } }
-  shots = shots.filter(s => !s.done || s.t < s.dur + .15);
-  for (const n of nets) { n.r += (n.R - n.r) * Math.min(1, dt * 18); n.life -= dt * 1.4; }
+  shots = shots.filter(s => !s.done || s.t < s.dur + .2);
+  for (const n of nets) { n.r += (n.R - n.r) * Math.min(1, dt * 18); n.life -= dt * 1.2; }
   nets = nets.filter(n => n.life > 0);
   parts.update(dt);
 
@@ -364,18 +404,10 @@ function frame(t) {
   drawWebCorner(W);
   spiders.forEach(s => drawSpider(s, ts));
   nets.forEach(drawNet);
-  for (const s of shots) {
-    const k = Math.min(1, s.t / s.dur);
-    const ex = s.x0 + (s.x - s.x0) * k, ey = s.y0 + (s.y - s.y0) * k;
-    g.strokeStyle = 'rgba(80,60,100,.5)'; g.lineWidth = 6;
-    g.beginPath(); g.moveTo(s.x0, s.y0); g.lineTo(ex, ey); g.stroke();
-    g.strokeStyle = '#fff'; g.lineWidth = 3;
-    g.beginPath(); g.moveTo(s.x0, s.y0); g.lineTo(ex, ey); g.stroke();
-    g.fillStyle = '#fff'; g.beginPath(); g.arc(ex, ey, 7, 0, Math.PI * 2); g.fill();
-  }
+  shots.forEach(drawStrand);
   parts.draw(g);
-  for (const h of hands) drawAim(h.sx, h.sy, h.signFrames >= 2, h.signFrames >= 2 ? '#e63946' : '#2b2350');
-  if (mouse.on && !hands.length) drawAim(mouse.x, mouse.y, false);
+  for (const h of hs) drawHand(h, t);
+  if (mouse.on && !hs.length) drawAim(mouse.x, mouse.y);
 
   if (msg) {
     msg.life -= dt;
