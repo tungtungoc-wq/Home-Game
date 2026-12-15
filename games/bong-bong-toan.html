@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bong Bóng Toán</title>
+<link rel="stylesheet" href="../shared/style.css">
+</head>
+<body class="game-page sky">
+<canvas id="c" class="game" aria-label="Màn chơi bong bóng"></canvas>
+
+<div class="topbar">
+  <a class="btn small ghost" href="../index.html">← Sân chơi</a>
+  <span id="q" class="question" aria-live="polite">🎈</span>
+  <div class="hud-right">
+    <span class="chip">⭐ <b id="score">0</b></span>
+    <span class="chip">⏱ <b id="time">90</b></span>
+    <button class="btn small" id="cam">📷 Bật camera</button>
+  </div>
+</div>
+
+<div class="overlay" id="start">
+  <div class="panel">
+    <div class="big-emoji">🎈</div>
+    <h1>Bong Bóng Toán</h1>
+    <p>Phép tính hiện ở trên cùng. Bé hãy chọc vỡ quả bóng mang <b>đáp án đúng</b>!<br>
+      Chạm hoặc bấm chuột vào bóng, hoặc bật camera rồi vẫy tay vào bóng.</p>
+    <div class="choices">
+      <button class="btn green" data-level="1">Lớp 1<small>Cộng trừ trong 10</small></button>
+      <button class="btn" data-level="2">Lớp 2<small>Cộng trừ trong 100</small></button>
+      <button class="btn purple" data-level="3">Lớp 3<small>Nhân chia bảng 2–9</small></button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="end">
+  <div class="panel">
+    <div class="big-emoji">🏆</div>
+    <h1>Hết giờ!</h1>
+    <p>Bé được <b id="final">0</b> điểm, trả lời đúng <b id="right">0</b> câu.</p>
+    <p id="best"></p>
+    <div class="row">
+      <button class="btn green" id="again">Chơi lại</button>
+      <button class="btn ghost" id="change">Đổi lớp</button>
+    </div>
+  </div>
+</div>
+
+<script src="../shared/kit.js"></script>
+<script>
+const { Sfx, Say, Motion, camButton, fitCanvas, Particles, best } = Kit;
+const $ = id => document.getElementById(id);
+const cv = $('c'), g = fitCanvas(cv);
+const COLORS = ['#ff5d8f', '#ffc93c', '#2ec4b6', '#4d7cfe', '#9b5de5', '#ff8c42'];
+const PRAISE = ['Giỏi quá!', 'Đúng rồi!', 'Tuyệt vời!', 'Siêu thật!', 'Chính xác!'];
+const ROUND = 90;
+const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+const pick = arr => arr[rnd(0, arr.length - 1)];
+
+let level = 1, q = null, balloons = [], parts = new Particles();
+let score = 0, right = 0, streak = 0, timeLeft = ROUND, playing = false, spawnT = 0, last = 0, msg = null;
+
+function makeQ() {
+  let a, b, op, ans;
+  if (level === 1) {
+    if (Math.random() < .5) { a = rnd(0, 9); b = rnd(0, 10 - a); op = '+'; ans = a + b; }
+    else { a = rnd(1, 10); b = rnd(0, a); op = '−'; ans = a - b; }
+  } else if (level === 2) {
+    if (Math.random() < .5) { a = rnd(10, 89); b = rnd(1, 99 - a); op = '+'; ans = a + b; }
+    else { a = rnd(20, 99); b = rnd(1, a - 1); op = '−'; ans = a - b; }
+  } else {
+    if (Math.random() < .6) { a = rnd(2, 9); b = rnd(2, 9); op = '×'; ans = a * b; }
+    else { b = rnd(2, 9); ans = rnd(2, 9); a = b * ans; op = ':'; }
+  }
+  const word = { '+': 'cộng', '−': 'trừ', '×': 'nhân', ':': 'chia' }[op];
+  return { text: `${a} ${op} ${b} = ?`, ans, speak: `${a} ${word} ${b} bằng mấy?` };
+}
+function distractor(ans) {
+  let v;
+  do { v = ans + rnd(-5, 5); } while (v === ans || v < 0);
+  return v;
+}
+function newQ() { q = makeQ(); $('q').textContent = q.text; Say(q.speak); }
+
+function spawn() {
+  const W = innerWidth, H = innerHeight;
+  const r = Math.max(40, Math.min(64, W / 15));
+  const hasRight = balloons.some(b => !b.popped && b.value === q.ans);
+  const value = (!hasRight || Math.random() < .3) ? q.ans : distractor(q.ans);
+  balloons.push({
+    x: rnd(r + 10, W - r - 10), y: H + r + 30, r, value,
+    vy: -(55 + Math.random() * 45) * (level === 1 ? 1 : 1.15),
+    color: pick(COLORS), phase: Math.random() * 6, hold: 0, dx: 0,
+  });
+}
+
+function pop(b) {
+  if (b.popped) return;
+  b.popped = true;
+  parts.burst(b.x + b.dx, b.y, b.color, 20);
+  Sfx.pop();
+  if (b.value === q.ans) {
+    streak++; right++;
+    score += 10 + Math.min(streak - 1, 5) * 2;
+    Sfx.ding();
+    msg = { t: pick(PRAISE) + (streak >= 3 ? ` x${streak}` : ''), c: '#1a9e93', life: 1.2 };
+    newQ();
+  } else {
+    streak = 0;
+    Sfx.buzz();
+    msg = { t: `${b.value} chưa đúng, thử lại nhé`, c: '#e0446f', life: 1.2 };
+  }
+  $('score').textContent = score;
+}
+
+cv.addEventListener('pointerdown', e => {
+  if (!playing) return;
+  Sfx.unlock();
+  for (let i = balloons.length - 1; i >= 0; i--) {
+    const b = balloons[i];
+    if (Math.hypot(e.clientX - (b.x + b.dx), e.clientY - b.y) < b.r * 1.15) { pop(b); break; }
+  }
+});
+
+function startGame(lv) {
+  level = lv; score = 0; right = 0; streak = 0; timeLeft = ROUND;
+  balloons = []; spawnT = 0; msg = null;
+  $('score').textContent = 0;
+  $('start').classList.add('hidden');
+  $('end').classList.add('hidden');
+  Sfx.unlock();
+  newQ();
+  playing = true;
+}
+function endGame() {
+  playing = false;
+  Sfx.win();
+  const r = best('bong-bong-' + level, score);
+  $('final').textContent = score;
+  $('right').textContent = right;
+  $('best').textContent = r.isNew ? '🎉 Kỷ lục mới!' : `Kỷ lục của lớp này: ${r.best} điểm`;
+  $('end').classList.remove('hidden');
+  Say(`Hết giờ! Bé được ${score} điểm`);
+}
+
+document.querySelectorAll('[data-level]').forEach(b => b.addEventListener('click', () => startGame(+b.dataset.level)));
+$('again').addEventListener('click', () => startGame(level));
+$('change').addEventListener('click', () => { $('end').classList.add('hidden'); $('start').classList.remove('hidden'); });
+camButton($('cam'));
+
+function drawBalloon(b) {
+  const x = b.x + b.dx, y = b.y, r = b.r;
+  g.strokeStyle = 'rgba(60,50,90,.5)'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(x, y + r * 1.15);
+  g.quadraticCurveTo(x + Math.sin(b.phase * 1.3) * 10, y + r * 1.7, x, y + r * 2.3); g.stroke();
+  g.fillStyle = b.color;
+  g.beginPath(); g.ellipse(x, y, r * .9, r * 1.1, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.moveTo(x - 7, y + r * 1.18); g.lineTo(x + 7, y + r * 1.18); g.lineTo(x, y + r * 1.05); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.45)';
+  g.beginPath(); g.ellipse(x - r * .35, y - r * .45, r * .17, r * .28, -.5, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#fff'; g.font = `900 ${r * (String(b.value).length > 2 ? .62 : .8)}px Nunito, Segoe UI, sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,.18)'; g.strokeText(b.value, x, y + 2);
+  g.fillText(b.value, x, y + 2);
+  if (b.hold > 0) {
+    g.strokeStyle = '#fff'; g.lineWidth = 5;
+    g.beginPath(); g.arc(x, y, r * 1.2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, b.hold / .15)); g.stroke();
+  }
+}
+
+function frame(t) {
+  const dt = last ? Math.min(.05, (t - last) / 1000) : 0;
+  last = t;
+  const W = innerWidth, H = innerHeight;
+  if (playing) {
+    timeLeft -= dt;
+    $('time').textContent = Math.max(0, Math.ceil(timeLeft));
+    if (timeLeft <= 0) endGame();
+    spawnT -= dt;
+    if (spawnT <= 0) { spawn(); spawnT = level === 1 ? 1.1 : .95; }
+    for (const b of balloons) {
+      b.y += b.vy * dt;
+      b.phase += dt * 2;
+      b.dx = Math.sin(b.phase) * 8;
+      if (Motion.on && !b.popped && b.y < H - b.r) {
+        const a = Motion.region(b.x + b.dx - b.r * .7, b.y - b.r * .7, b.r * 1.4, b.r * 1.4);
+        b.hold = a > .25 ? b.hold + dt : Math.max(0, b.hold - dt * 2);
+        if (b.hold > .15) pop(b);
+      }
+    }
+    balloons = balloons.filter(b => !b.popped && b.y > -b.r * 3);
+  }
+  parts.update(dt);
+
+  g.clearRect(0, 0, W, H);
+  balloons.forEach(drawBalloon);
+  parts.draw(g);
+  if (msg) {
+    msg.life -= dt;
+    g.globalAlpha = Math.max(0, Math.min(1, msg.life * 2));
+    g.font = `900 ${Math.max(28, Math.min(52, W / 18))}px Nunito, Segoe UI, sans-serif`;
+    g.textAlign = 'center'; g.lineWidth = 8; g.strokeStyle = '#fff';
+    g.strokeText(msg.t, W / 2, H * .3); g.fillStyle = msg.c; g.fillText(msg.t, W / 2, H * .3);
+    g.globalAlpha = 1;
+    if (msg.life <= 0) msg = null;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

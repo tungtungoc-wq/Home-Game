@@ -1,0 +1,97 @@
+:root {
+  --bg: #fff7e8;
+  --ink: #2b2350;
+  --muted: #6b6390;
+  --pink: #ff5d8f;
+  --yellow: #ffc93c;
+  --green: #2ec4b6;
+  --blue: #4d7cfe;
+  --purple: #9b5de5;
+  --orange: #ff8c42;
+  --radius: 22px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: "Nunito", "Segoe UI Rounded", "Segoe UI", system-ui, -apple-system, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-tap-highlight-color: transparent;
+}
+body.game-page { overflow: hidden; user-select: none; }
+body.sky { background: linear-gradient(#bde3ff, #fff3d6); }
+body.night { background: radial-gradient(circle at 50% 0%, #3b2f7a, #160f33 70%); color: #fff; }
+body.stage { background: linear-gradient(#2b2350, #4b3a8f); color: #fff; }
+
+h1, h2, h3 { margin: 0 0 .4em; line-height: 1.15; }
+a { color: inherit; }
+
+.btn {
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; border: 0; cursor: pointer; text-decoration: none;
+  font: inherit; font-weight: 800; font-size: 1.05rem; color: #fff;
+  background: var(--blue); padding: .7em 1.3em; border-radius: 999px;
+  box-shadow: 0 4px 0 rgba(0,0,0,.18); transition: transform .1s, box-shadow .1s;
+}
+.btn:hover { transform: translateY(-1px); }
+.btn:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(0,0,0,.18); }
+.btn:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
+.btn small { font-weight: 600; font-size: .78rem; opacity: .9; }
+.btn.small { font-size: .9rem; padding: .5em 1em; }
+.btn.ghost { background: rgba(255,255,255,.85); color: var(--ink); }
+.btn.pink { background: var(--pink); }
+.btn.green { background: var(--green); }
+.btn.purple { background: var(--purple); }
+.btn.orange { background: var(--orange); }
+.btn[disabled] { opacity: .6; cursor: wait; }
+.btn.active { outline: 3px solid var(--yellow); }
+
+.topbar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+  display: flex; align-items: center; justify-content: space-between; gap: .6rem;
+  padding: .6rem .8rem; pointer-events: none; flex-wrap: wrap;
+}
+.topbar > * { pointer-events: auto; }
+.hud-right { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.chip {
+  background: rgba(255,255,255,.9); color: var(--ink); font-weight: 800;
+  padding: .4em .9em; border-radius: 999px; font-size: 1.05rem;
+  box-shadow: 0 3px 0 rgba(0,0,0,.12);
+}
+.question {
+  background: #fff; color: var(--ink); font-weight: 900; font-size: clamp(1.6rem, 4.5vw, 2.8rem);
+  padding: .15em .8em; border-radius: 999px; box-shadow: 0 5px 0 rgba(0,0,0,.12);
+  font-variant-numeric: tabular-nums;
+}
+
+.cam-video {
+  position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  transform: scaleX(-1); opacity: .28; z-index: 0; pointer-events: none;
+}
+canvas.game { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; touch-action: none; display: block; }
+
+.overlay {
+  position: fixed; inset: 0; z-index: 20; display: grid; place-items: center;
+  background: rgba(43,35,80,.55); padding: 1rem; overflow: auto;
+}
+.overlay.hidden { display: none; }
+.panel {
+  background: #fff; color: var(--ink); border-radius: 28px; padding: 1.8rem 1.6rem;
+  max-width: 560px; width: 100%; text-align: center; box-shadow: 0 12px 0 rgba(0,0,0,.15);
+}
+.panel p { color: var(--muted); line-height: 1.5; font-size: 1.05rem; }
+.big-emoji { font-size: 4rem; line-height: 1; margin-bottom: .3rem; }
+.choices { display: flex; flex-wrap: wrap; gap: .7rem; justify-content: center; margin-top: 1rem; }
+.row { display: flex; gap: .6rem; justify-content: center; flex-wrap: wrap; margin-top: 1rem; }
+
+.toast {
+  position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%); z-index: 40;
+  background: var(--ink); color: #fff; padding: .8em 1.2em; border-radius: 16px;
+  font-weight: 700; max-width: calc(100% - 2rem); text-align: center;
+  animation: toast-in .25s ease-out;
+}
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 10px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn, .toast { transition: none; animation: none; }
+}

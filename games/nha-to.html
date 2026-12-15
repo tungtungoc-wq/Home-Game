@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nhả Tơ Bắt Nhện</title>
+<link rel="stylesheet" href="../shared/style.css">
+<style>
+  body.attic { background: linear-gradient(#fdf0d5, #f6d8ae 70%, #e9bf8a); }
+  .target { display: flex; flex-direction: column; align-items: center; background: #fff; border-radius: 22px; padding: .3em 1.2em; box-shadow: 0 5px 0 rgba(0,0,0,.12); }
+  .target b { font-size: clamp(1.5rem, 4vw, 2.4rem); font-weight: 900; line-height: 1.1; }
+  .target small { color: var(--muted); font-weight: 700; }
+  .handhint { font-size: 3.5rem; }
+  .hidden { display: none !important; }
+  .status { position: fixed; left: 50%; bottom: .8rem; transform: translateX(-50%); z-index: 12; }
+</style>
+</head>
+<body class="game-page attic">
+<canvas id="c" class="game" aria-label="Màn chơi bắn tơ"></canvas>
+
+<div class="topbar">
+  <a class="btn small ghost" href="../index.html">← Sân chơi</a>
+  <div class="target" aria-live="polite"><b id="tword">🕷️</b><small id="tvi"></small></div>
+  <div class="hud-right">
+    <span class="chip">⭐ <b id="score">0</b></span>
+    <span class="chip">⏱ <b id="time">60</b></span>
+    <button class="btn small" id="cam">📷 Bật camera</button>
+  </div>
+</div>
+<span class="chip status hidden" id="status"></span>
+
+<div class="overlay" id="start">
+  <div class="panel">
+    <div class="handhint">🤟🕸️🕷️</div>
+    <h1>Nhả Tơ Bắt Nhện</h1>
+    <p>Nhện thả tơ đu xuống. Bé bắn tơ trúng <b>con nhện được gọi tên</b> bằng tiếng Anh!</p>
+    <p><b>Bằng tay:</b> bật camera, giơ tay về phía màn hình, duỗi <b>ngón trỏ và ngón út</b> (gập 2 ngón giữa) 🤟 để nhả tơ. Đầu ngón trỏ là tâm ngắm.<br>
+      <b>Bằng chuột / chạm:</b> bấm vào con nhện.</p>
+    <div class="choices">
+      <button class="btn pink" data-mode="color">Màu sắc<small>red, blue, green…</small></button>
+      <button class="btn purple" data-mode="number">Số đếm<small>one, two, three…</small></button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="end">
+  <div class="panel">
+    <div class="big-emoji">🕸️</div>
+    <h1>Hết giờ!</h1>
+    <p>Bé bắt đúng <b id="right">0</b> con nhện, được <b id="final">0</b> điểm.</p>
+    <p id="best"></p>
+    <div class="row">
+      <button class="btn green" id="again">Chơi lại</button>
+      <button class="btn ghost" id="change">Đổi kiểu</button>
+    </div>
+  </div>
+</div>
+
+<script src="../shared/kit.js"></script>
+<script>
+{
+const { Sfx, Say, fitCanvas, Particles, best, toast, openCamera, cameraError } = Kit;
+const $ = id => document.getElementById(id);
+const cv = $('c'), g = fitCanvas(cv);
+const ROUND = 60;
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const COLORS = [
+  { en: 'red', vi: 'màu đỏ', c: '#e63946' }, { en: 'blue', vi: 'xanh dương', c: '#3a86ff' },
+  { en: 'green', vi: 'xanh lá', c: '#2a9d8f' }, { en: 'yellow', vi: 'màu vàng', c: '#ffbe0b' },
+  { en: 'purple', vi: 'màu tím', c: '#8338ec' }, { en: 'orange', vi: 'màu cam', c: '#fb8500' },
+  { en: 'pink', vi: 'màu hồng', c: '#ff70a6' }, { en: 'brown', vi: 'màu nâu', c: '#8d5524' },
+];
+const NUMS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+const pick = arr => arr[rnd(0, arr.length - 1)];
+
+let mode = 'color', target = null, spiders = [], shots = [], nets = [], parts = new Particles();
+let score = 0, right = 0, streak = 0, timeLeft = ROUND, playing = false, spawnT = 0, last = 0, msg = null;
+let mouse = { x: -100, y: -100, on: false };
+
+// ---------- Câu đố ----------
+function keyOf(s) { return mode === 'color' ? s.color.en : s.num; }
+function newTarget() {
+  if (mode === 'color') {
+    const c = pick(COLORS);
+    target = { key: c.en, word: c.en.toUpperCase(), vi: 'nhện ' + c.vi, c: c.c };
+    Say(`Shoot the ${c.en} spider!`, 'en-US', .85);
+  } else {
+    const n = rnd(1, 10);
+    target = { key: n, word: NUMS[n - 1].toUpperCase(), vi: 'nhện số ' + n, c: '#2b2350' };
+    Say(`Shoot number ${NUMS[n - 1]}!`, 'en-US', .85);
+  }
+  $('tword').textContent = '🎯 ' + target.word;
+  $('tword').style.color = target.c;
+  $('tvi').textContent = target.vi;
+}
+
+function spawn() {
+  const W = innerWidth, H = innerHeight;
+  const alive = spiders.filter(s => !s.caught);
+  if (alive.length >= 7) return;
+  const hasTarget = alive.some(s => keyOf(s) === target.key);
+  const color = mode === 'color' && (!hasTarget || Math.random() < .25)
+    ? COLORS.find(c => c.en === target.key) : pick(COLORS);
+  const num = mode === 'number' ? ((!hasTarget || Math.random() < .25) ? target.key : rnd(1, 10)) : 0;
+  const r = Math.max(26, Math.min(40, W / 30));
+  let x, tries = 0;
+  do { x = rnd(r * 2, W - r * 2); tries++; } while (tries < 20 && alive.some(s => Math.abs(s.x - x) < r * 3));
+  spiders.push({
+    x, y: -r * 2, r, color, num, top: 0,
+    stopY: H * (.32 + Math.random() * .4), vy: 90 + Math.random() * 60,
+    stay: 4 + Math.random() * 4, state: 'down', t: Math.random() * 10, caught: false, cy: 0,
+  });
+}
+
+// ---------- Bắn tơ ----------
+function fire(x, y, fromX, fromY) {
+  Sfx.tone(900, .12, 'triangle', .15); Sfx.tone(1400, .08, 'sine', .08, .04);
+  shots.push({ x0: fromX, y0: fromY, x, y, t: 0, dur: .16 });
+}
+function landShot(s) {
+  const R = Math.max(55, innerWidth / 18);
+  nets.push({ x: s.x, y: s.y, r: 0, R, life: 1 });
+  let hitAny = false;
+  for (const sp of spiders) {
+    if (sp.caught || Math.hypot(sp.x - s.x, sp.y - s.y) > R + sp.r * .5) continue;
+    sp.caught = true; hitAny = true;
+    if (keyOf(sp) === target.key) {
+      streak++; right++;
+      score += 10 + Math.min(streak - 1, 5) * 2;
+      Sfx.ding();
+      parts.burst(sp.x, sp.y, '#ffffff', 22);
+      msg = { t: pick(['Great!', 'Yes!', 'Good job!', 'Super!']) + (streak >= 3 ? ` x${streak}` : ''), c: '#1a9e93', life: 1.2 };
+      newTarget();
+    } else {
+      streak = 0;
+      Sfx.buzz();
+      const what = mode === 'color' ? sp.color.en.toUpperCase() : NUMS[sp.num - 1].toUpperCase();
+      msg = { t: `Ối, đó là ${what}`, c: '#e0446f', life: 1.4 };
+    }
+  }
+  if (!hitAny) Sfx.tone(300, .1, 'sine', .08);
+  $('score').textContent = score;
+}
+
+// ---------- Nhận diện tay (MediaPipe, chạy ngay trên máy) ----------
+let video = null, stream = null, landmarker = null, lastVideoTime = -1, hands = [], camOn = false;
+const status = $('status');
+function setStatus(t) { status.textContent = t; status.classList.toggle('hidden', !t); }
+
+async function loadLandmarker() {
+  const { FilesetResolver, HandLandmarker } = await import(MP + '/vision_bundle.mjs');
+  const fileset = await FilesetResolver.forVisionTasks(MP + '/wasm');
+  const opts = (path, delegate) => ({
+    baseOptions: { modelAssetPath: path, delegate }, runningMode: 'VIDEO', numHands: 2,
+    minHandDetectionConfidence: .5, minHandPresenceConfidence: .5, minTrackingConfidence: .5,
+  });
+  const paths = ['../shared/models/hand_landmarker.task',
+    'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'];
+  let err;
+  for (const p of paths) for (const d of ['GPU', 'CPU']) {
+    try { return await HandLandmarker.createFromOptions(fileset, opts(p, d)); } catch (e) { err = e; }
+  }
+  throw err;
+}
+
+async function camStart() {
+  const btn = $('cam');
+  btn.disabled = true; btn.textContent = 'Đang mở camera…';
+  try {
+    stream = await openCamera();
+  } catch (e) {
+    console.warn('Camera:', e);
+    btn.disabled = false; btn.textContent = '📷 Bật camera';
+    toast(cameraError(e), 9000);
+    return;
+  }
+  video = document.createElement('video');
+  video.className = 'cam-video'; video.playsInline = true; video.muted = true; video.srcObject = stream;
+  video.style.opacity = '.35';
+  document.body.prepend(video);
+  await video.play();
+  camOn = true;
+  btn.disabled = false; btn.textContent = '📷 Tắt camera'; btn.classList.add('active');
+  if (!landmarker) {
+    setStatus('⏳ Đang tải bộ nhận diện bàn tay…');
+    try { landmarker = await loadLandmarker(); }
+    catch (e) {
+      console.warn('HandLandmarker:', e);
+      setStatus('');
+      toast('Không tải được bộ nhận diện bàn tay. Lần đầu chơi cần có Internet. Bé vẫn chơi được bằng chuột.', 9000);
+      return;
+    }
+  }
+  setStatus('🤟 Giơ tay lên và duỗi ngón trỏ + ngón út để nhả tơ');
+  setTimeout(() => { if (camOn) setStatus(''); }, 6000);
+}
+function camStop() {
+  camOn = false; hands = [];
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  if (video) video.remove();
+  video = null; stream = null;
+  const btn = $('cam'); btn.textContent = '📷 Bật camera'; btn.classList.remove('active');
+  setStatus('');
+}
+$('cam').addEventListener('click', () => { Sfx.unlock(); camOn ? camStop() : camStart(); });
+
+function layout() {
+  const sw = innerWidth, sh = innerHeight, vw = video.videoWidth || 640, vh = video.videoHeight || 480;
+  const s = Math.max(sw / vw, sh / vh), dw = vw * s, dh = vh * s;
+  return { ox: (sw - dw) / 2, oy: (sh - dh) / 2, dw, dh };
+}
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+function extended(lm, tip, pip) { return dist(lm[0], lm[tip]) > dist(lm[0], lm[pip]) * 1.12; }
+function isWebSign(lm) {
+  return extended(lm, 8, 6) && extended(lm, 20, 18) && !extended(lm, 12, 10) && !extended(lm, 16, 14);
+}
+
+function trackHands(now) {
+  if (!camOn || !landmarker || !video || video.readyState < 2 || video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime;
+  let res;
+  try { res = landmarker.detectForVideo(video, now); } catch (e) { return; }
+  const L = layout();
+  const seen = (res.landmarks || []).map(lm => {
+    const toScreen = p => ({ x: L.ox + (1 - p.x) * L.dw, y: L.oy + p.y * L.dh }); // lật gương
+    const tip = toScreen(lm[8]), wrist = toScreen(lm[0]);
+    return { x: tip.x, y: tip.y, wx: wrist.x, wy: wrist.y, sign: isWebSign(lm) };
+  });
+  // ghép với tay cũ để giữ trạng thái (chống rung, thời gian hồi)
+  hands = seen.map(h => {
+    const old = hands.reduce((b, o) => (!b || Math.hypot(o.x - h.x, o.y - h.y) < Math.hypot(b.x - h.x, b.y - h.y)) ? o : b, null);
+    const near = old && Math.hypot(old.x - h.x, old.y - h.y) < 200;
+    const sx = near ? old.sx + (h.x - old.sx) * .5 : h.x, sy = near ? old.sy + (h.y - old.sy) * .5 : h.y;
+    const signFrames = h.sign ? (near ? old.signFrames : 0) + 1 : 0;
+    return { ...h, sx, sy, signFrames, cool: near ? old.cool : 0 };
+  });
+}
+
+// ---------- Chuột / chạm ----------
+cv.addEventListener('pointermove', e => { mouse = { x: e.clientX, y: e.clientY, on: e.pointerType === 'mouse' }; });
+cv.addEventListener('pointerdown', e => {
+  Sfx.unlock();
+  if (!playing) return;
+  fire(e.clientX, e.clientY, innerWidth / 2, innerHeight + 10);
+});
+
+// ---------- Vòng chơi ----------
+function startGame(m) {
+  mode = m; score = 0; right = 0; streak = 0; timeLeft = ROUND;
+  spiders = []; shots = []; nets = []; spawnT = 0; msg = null;
+  $('score').textContent = 0;
+  $('start').classList.add('hidden'); $('end').classList.add('hidden');
+  Sfx.unlock();
+  newTarget();
+  playing = true;
+}
+function endGame() {
+  playing = false;
+  Sfx.win();
+  const r = best('nha-to-' + mode, score);
+  $('final').textContent = score; $('right').textContent = right;
+  $('best').textContent = r.isNew ? '🎉 Kỷ lục mới!' : `Kỷ lục kiểu chơi này: ${r.best} điểm`;
+  $('end').classList.remove('hidden');
+}
+document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => startGame(b.dataset.mode)));
+$('again').addEventListener('click', () => startGame(mode));
+$('change').addEventListener('click', () => { $('end').classList.add('hidden'); $('start').classList.remove('hidden'); });
+
+// ---------- Vẽ ----------
+function drawSpider(s, t) {
+  const { x, r } = s, y = s.y + (s.caught ? 0 : Math.sin(t * 2 + s.t) * 4);
+  g.strokeStyle = 'rgba(80,60,40,.55)'; g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(x, s.caught ? -10 : 0); g.lineTo(x, y - r); g.stroke();
+  if (s.caught) {
+    g.fillStyle = 'rgba(255,255,255,.95)';
+    g.beginPath(); g.ellipse(x, y, r * .95, r * 1.25, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(150,150,170,.8)'; g.lineWidth = 1.5;
+    for (let i = -3; i <= 3; i++) { g.beginPath(); g.moveTo(x - r * .9, y + i * r * .3); g.quadraticCurveTo(x, y + i * r * .3 + 8, x + r * .9, y + i * r * .3 - 4); g.stroke(); }
+    return;
+  }
+  const col = s.color.c;
+  g.strokeStyle = '#2b2350'; g.lineWidth = Math.max(3, r * .12); g.lineCap = 'round';
+  for (let side = -1; side <= 1; side += 2) for (let i = 0; i < 4; i++) {
+    const a = (-.6 + i * .4) + Math.sin(t * 8 + i + s.t) * .12 * (s.state === 'down' ? 1 : .4);
+    const kx = x + side * r * 1.1, ky = y + Math.sin(a) * r * 1.0;
+    g.beginPath(); g.moveTo(x + side * r * .4, y + (i - 1.5) * r * .2);
+    g.quadraticCurveTo(kx, ky - r * .5, x + side * r * 1.6, y + (i - 1.5) * r * .5 + r * .4); g.stroke();
+  }
+  g.fillStyle = col;
+  g.beginPath(); g.ellipse(x, y + r * .15, r * .8, r * .9, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.arc(x, y - r * .75, r * .5, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#fff';
+  g.beginPath(); g.arc(x - r * .2, y - r * .8, r * .17, 0, Math.PI * 2); g.arc(x + r * .2, y - r * .8, r * .17, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#2b2350';
+  g.beginPath(); g.arc(x - r * .18, y - r * .76, r * .08, 0, Math.PI * 2); g.arc(x + r * .22, y - r * .76, r * .08, 0, Math.PI * 2); g.fill();
+  if (mode === 'number') {
+    g.fillStyle = '#fff'; g.font = `900 ${r * .9}px Nunito, Segoe UI, sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,.25)'; g.strokeText(s.num, x, y + r * .2);
+    g.fillText(s.num, x, y + r * .2);
+  }
+}
+
+function drawWebCorner(W) {
+  g.strokeStyle = 'rgba(110,90,120,.35)'; g.lineWidth = 1.2;
+  for (const [cx, sgn] of [[0, 1], [W, -1]]) {
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 10; g.beginPath(); g.moveTo(cx, 0); g.lineTo(cx + sgn * Math.cos(a) * 180, Math.sin(a) * 180); g.stroke(); }
+    for (let k = 1; k <= 4; k++) { g.beginPath(); g.arc(cx, 0, k * 42, sgn > 0 ? 0 : Math.PI / 2, sgn > 0 ? Math.PI / 2 : Math.PI); g.stroke(); }
+  }
+}
+
+function drawNet(n) {
+  g.globalAlpha = Math.max(0, n.life);
+  g.strokeStyle = '#6e6080'; g.lineWidth = 2.2;
+  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; g.beginPath(); g.moveTo(n.x, n.y); g.lineTo(n.x + Math.cos(a) * n.r, n.y + Math.sin(a) * n.r); g.stroke(); }
+  for (let k = 1; k <= 3; k++) {
+    g.beginPath();
+    for (let i = 0; i <= 8; i++) { const a = i * Math.PI / 4, rr = n.r * k / 3; const px = n.x + Math.cos(a) * rr, py = n.y + Math.sin(a) * rr; i ? g.lineTo(px, py) : g.moveTo(px, py); }
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+}
+
+function drawAim(x, y, ready, color = '#2b2350') {
+  g.strokeStyle = color; g.lineWidth = 3;
+  g.beginPath(); g.arc(x, y, ready ? 22 : 16, 0, Math.PI * 2); g.stroke();
+  g.beginPath(); g.moveTo(x - 30, y); g.lineTo(x - 10, y); g.moveTo(x + 10, y); g.lineTo(x + 30, y);
+  g.moveTo(x, y - 30); g.lineTo(x, y - 10); g.moveTo(x, y + 10); g.lineTo(x, y + 30); g.stroke();
+}
+
+function frame(t) {
+  const dt = last ? Math.min(.05, (t - last) / 1000) : 0;
+  last = t;
+  const W = innerWidth, H = innerHeight, ts = t / 1000;
+  trackHands(t);
+
+  if (playing) {
+    timeLeft -= dt;
+    $('time').textContent = Math.max(0, Math.ceil(timeLeft));
+    if (timeLeft <= 0) endGame();
+    spawnT -= dt;
+    if (spawnT <= 0) { spawn(); spawnT = 1.1; }
+    for (const s of spiders) {
+      if (s.caught) { s.cy += dt * 140; s.y -= dt * 140; continue; }
+      if (s.state === 'down') { s.y += s.vy * dt; if (s.y >= s.stopY) { s.y = s.stopY; s.state = 'stay'; } }
+      else if (s.state === 'stay') { s.stay -= dt; if (s.stay <= 0) s.state = 'up'; }
+      else s.y -= s.vy * 1.3 * dt;
+    }
+    spiders = spiders.filter(s => s.y > -s.r * 3 || s.state === 'down');
+    // tay bắn tơ: giữ ký hiệu 🤟 vài khung hình để chắc chắn, giữ tiếp sẽ bắn liên tục
+    for (const h of hands) {
+      h.cool = Math.max(0, h.cool - dt);
+      if (h.signFrames >= 2 && h.cool <= 0) { fire(h.sx, h.sy, h.wx, h.wy + 40); h.cool = .55; }
+    }
+  }
+  for (const s of shots) { s.t += dt; if (s.t >= s.dur && !s.done) { s.done = true; landShot(s); } }
+  shots = shots.filter(s => !s.done || s.t < s.dur + .15);
+  for (const n of nets) { n.r += (n.R - n.r) * Math.min(1, dt * 18); n.life -= dt * 1.4; }
+  nets = nets.filter(n => n.life > 0);
+  parts.update(dt);
+
+  g.clearRect(0, 0, W, H);
+  drawWebCorner(W);
+  spiders.forEach(s => drawSpider(s, ts));
+  nets.forEach(drawNet);
+  for (const s of shots) {
+    const k = Math.min(1, s.t / s.dur);
+    const ex = s.x0 + (s.x - s.x0) * k, ey = s.y0 + (s.y - s.y0) * k;
+    g.strokeStyle = 'rgba(80,60,100,.5)'; g.lineWidth = 6;
+    g.beginPath(); g.moveTo(s.x0, s.y0); g.lineTo(ex, ey); g.stroke();
+    g.strokeStyle = '#fff'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(s.x0, s.y0); g.lineTo(ex, ey); g.stroke();
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(ex, ey, 7, 0, Math.PI * 2); g.fill();
+  }
+  parts.draw(g);
+  for (const h of hands) drawAim(h.sx, h.sy, h.signFrames >= 2, h.signFrames >= 2 ? '#e63946' : '#2b2350');
+  if (mouse.on && !hands.length) drawAim(mouse.x, mouse.y, false);
+
+  if (msg) {
+    msg.life -= dt;
+    g.globalAlpha = Math.max(0, Math.min(1, msg.life * 2));
+    g.font = `900 ${Math.max(26, Math.min(50, W / 18))}px Nunito, Segoe UI, sans-serif`;
+    g.textAlign = 'center'; g.lineWidth = 8; g.strokeStyle = '#fff';
+    g.strokeText(msg.t, W / 2, H * .25); g.fillStyle = msg.c; g.fillText(msg.t, W / 2, H * .25);
+    g.globalAlpha = 1;
+    if (msg.life <= 0) msg = null;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

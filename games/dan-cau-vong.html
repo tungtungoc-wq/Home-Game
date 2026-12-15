@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đàn Cầu Vồng</title>
+<link rel="stylesheet" href="../shared/style.css">
+<style>
+  .modebar { display: flex; gap: .4rem; flex-wrap: wrap; }
+  .songs { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .6rem; margin-top: 1rem; }
+</style>
+</head>
+<body class="game-page stage">
+<canvas id="c" class="game" aria-label="Cây đàn tám phím"></canvas>
+
+<div class="topbar">
+  <a class="btn small ghost" href="../index.html">← Sân chơi</a>
+  <div class="modebar">
+    <button class="btn small ghost" id="free">🎵 Chơi tự do</button>
+    <button class="btn small pink" id="learn">📚 Tập bài hát</button>
+  </div>
+  <div class="hud-right">
+    <button class="btn small" id="cam">📷 Bật camera</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="songbox">
+  <div class="panel">
+    <div class="big-emoji">🎼</div>
+    <h1>Chọn bài hát</h1>
+    <p>Phím sắp bấm sẽ sáng lên. Bé gõ đúng phím để đi tiếp cả bài nhé!</p>
+    <div class="songs" id="songs"></div>
+    <div class="row"><button class="btn ghost" id="closeSongs">Để sau</button></div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="done">
+  <div class="panel">
+    <div class="big-emoji">👏</div>
+    <h1>Bé đàn xong rồi!</h1>
+    <p id="doneText"></p>
+    <div class="row">
+      <button class="btn green" id="replay">Đàn lại</button>
+      <button class="btn pink" id="other">Bài khác</button>
+      <button class="btn ghost" id="toFree">Chơi tự do</button>
+    </div>
+  </div>
+</div>
+
+<script src="../shared/kit.js"></script>
+<script>
+const { Sfx, Motion, camButton, fitCanvas, Particles, toast } = Kit;
+const $ = id => document.getElementById(id);
+const cv = $('c'), g = fitCanvas(cv);
+
+const NOTES = [
+  { name: 'Đô', f: 261.63, c: '#ff4d6d' }, { name: 'Rê', f: 293.66, c: '#ff8c42' },
+  { name: 'Mi', f: 329.63, c: '#ffc93c' }, { name: 'Fa', f: 349.23, c: '#7bd389' },
+  { name: 'Son', f: 392.00, c: '#2ec4b6' }, { name: 'La', f: 440.00, c: '#4d7cfe' },
+  { name: 'Si', f: 493.88, c: '#9b5de5' }, { name: 'Đố', f: 523.25, c: '#f15bb5' },
+];
+// Giai điệu dân gian / cổ điển đã hết bản quyền. Số = thứ tự phím (0 = Đô).
+const SONGS = [
+  { name: 'Lấp Lánh Ngôi Sao', note: 'Twinkle Twinkle Little Star',
+    seq: [0,0,4,4,5,5,4, 3,3,2,2,1,1,0, 4,4,3,3,2,2,1, 4,4,3,3,2,2,1, 0,0,4,4,5,5,4, 3,3,2,2,1,1,0] },
+  { name: 'Cừu Non Bé Nhỏ', note: 'Mary Had a Little Lamb',
+    seq: [2,1,0,1,2,2,2, 1,1,1, 2,4,4, 2,1,0,1,2,2,2,2, 1,1,2,1,0] },
+  { name: 'Anh Ơi Ngủ Chưa', note: 'Frère Jacques',
+    seq: [0,1,2,0, 0,1,2,0, 2,3,4, 2,3,4, 4,5,4,3,2,0, 4,5,4,3,2,0] },
+  { name: 'Khúc Ca Vui', note: 'Ode to Joy (Beethoven)',
+    seq: [2,2,3,4,4,3,2,1,0,0,1,2,2,1,1, 2,2,3,4,4,3,2,1,0,0,1,2,1,0,0] },
+];
+const KEYMAP = { '1':0,'2':1,'3':2,'4':3,'5':4,'6':5,'7':6,'8':7, a:0,s:1,d:2,f:3,g:4,h:5,j:6,k:7 };
+
+let mode = 'free', song = null, pos = 0, mistakes = 0;
+const glow = NOTES.map(() => 0), camLevel = NOTES.map(() => 0), camArmed = NOTES.map(() => true), lastHit = NOTES.map(() => 0);
+const parts = new Particles();
+let floaters = [];
+
+function bars() {
+  const W = innerWidth, H = innerHeight, gap = Math.max(6, W * .012);
+  const top = 90, w = (W - gap * 9) / 8;
+  return NOTES.map((n, i) => {
+    const h = (H - top - 30) * (1 - i * .045);
+    return { x: gap + i * (w + gap), y: top + (H - top - 30 - h) / 2, w, h };
+  });
+}
+
+function hit(i) {
+  const now = performance.now();
+  if (now - lastHit[i] < 120) return;
+  lastHit[i] = now;
+  Sfx.mallet(NOTES[i].f);
+  glow[i] = 1;
+  const b = bars()[i];
+  floaters.push({ x: b.x + b.w / 2, y: b.y + 20, t: NOTES[i].name, c: NOTES[i].c, life: 1 });
+  if (mode === 'learn' && song) {
+    if (i === song.seq[pos]) {
+      pos++;
+      parts.burst(b.x + b.w / 2, b.y + b.h * .3, NOTES[i].c, 10);
+      if (pos >= song.seq.length) finish();
+    } else {
+      mistakes++;
+    }
+  }
+}
+
+function finish() {
+  const stars = mistakes === 0 ? '⭐⭐⭐' : mistakes <= 4 ? '⭐⭐' : '⭐';
+  $('doneText').textContent = `${song.name}: ${stars}` + (mistakes ? ` (gõ nhầm ${mistakes} lần)` : ' Không nhầm phím nào!');
+  setTimeout(() => { Sfx.win(); $('done').classList.remove('hidden'); }, 700);
+}
+
+function setMode(m) {
+  mode = m;
+  $('free').className = 'btn small ' + (m === 'free' ? 'pink' : 'ghost');
+  $('learn').className = 'btn small ' + (m === 'learn' ? 'pink' : 'ghost');
+  if (m === 'free') song = null;
+}
+function startSong(s) {
+  song = s; pos = 0; mistakes = 0;
+  setMode('learn');
+  $('songbox').classList.add('hidden');
+  $('done').classList.add('hidden');
+  toast(`Bài "${s.name}": gõ vào phím đang sáng nhé!`);
+}
+
+SONGS.forEach(s => {
+  const b = document.createElement('button');
+  b.className = 'btn';
+  b.innerHTML = `${s.name}<small>${s.note}</small>`;
+  b.addEventListener('click', () => { Sfx.unlock(); startSong(s); });
+  $('songs').appendChild(b);
+});
+$('free').addEventListener('click', () => setMode('free'));
+$('learn').addEventListener('click', () => $('songbox').classList.remove('hidden'));
+$('closeSongs').addEventListener('click', () => $('songbox').classList.add('hidden'));
+$('replay').addEventListener('click', () => startSong(song));
+$('other').addEventListener('click', () => { $('done').classList.add('hidden'); $('songbox').classList.remove('hidden'); });
+$('toFree').addEventListener('click', () => { $('done').classList.add('hidden'); setMode('free'); });
+camButton($('cam'), on => { if (on) toast('Giơ tay lên cao và vẫy vào phím để gõ đàn!'); });
+
+const active = new Map();
+function barAt(x, y) { return bars().findIndex(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h); }
+cv.addEventListener('pointerdown', e => {
+  Sfx.unlock();
+  const i = barAt(e.clientX, e.clientY);
+  active.set(e.pointerId, i);
+  if (i >= 0) hit(i);
+});
+cv.addEventListener('pointermove', e => {
+  if (!active.has(e.pointerId)) return;
+  const i = barAt(e.clientX, e.clientY);
+  if (i >= 0 && i !== active.get(e.pointerId)) hit(i); // vuốt qua các phím
+  active.set(e.pointerId, i);
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => cv.addEventListener(ev, e => active.delete(e.pointerId)));
+addEventListener('keydown', e => {
+  if (e.repeat) return;
+  const i = KEYMAP[e.key.toLowerCase()];
+  if (i !== undefined) { Sfx.unlock(); hit(i); }
+});
+
+function roundRect(x, y, w, h, r) {
+  g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+
+let last = 0;
+function frame(t) {
+  const dt = last ? Math.min(.05, (t - last) / 1000) : 0;
+  last = t;
+  const W = innerWidth, H = innerHeight, B = bars();
+
+  if (Motion.on) {
+    B.forEach((b, i) => {
+      // chỉ nửa trên của phím nhận camera, để thân người đứng yên không gõ nhầm
+      const a = Motion.region(b.x, b.y, b.w, b.h * .45);
+      camLevel[i] = a;
+      if (a > .22 && camArmed[i]) { hit(i); camArmed[i] = false; }
+      if (a < .08) camArmed[i] = true;
+    });
+  }
+  for (let i = 0; i < 8; i++) glow[i] = Math.max(0, glow[i] - dt * 3);
+  parts.update(dt);
+
+  g.clearRect(0, 0, W, H);
+  const next = mode === 'learn' && song && pos < song.seq.length ? song.seq[pos] : -1;
+  B.forEach((b, i) => {
+    const n = NOTES[i], press = glow[i] * 6;
+    g.save();
+    g.translate(0, press);
+    if (i === next) {
+      g.shadowColor = '#fff'; g.shadowBlur = 30 + Math.sin(t / 150) * 12;
+    }
+    g.fillStyle = n.c;
+    roundRect(b.x, b.y, b.w, b.h, Math.min(18, b.w / 4)); g.fill();
+    g.shadowBlur = 0;
+    g.fillStyle = `rgba(255,255,255,${.15 + glow[i] * .5})`;
+    roundRect(b.x + b.w * .12, b.y + 10, b.w * .2, b.h - 20, b.w * .1); g.fill();
+    // đinh tán
+    g.fillStyle = 'rgba(0,0,0,.25)';
+    g.beginPath(); g.arc(b.x + b.w / 2, b.y + 22, 6, 0, Math.PI * 2); g.arc(b.x + b.w / 2, b.y + b.h - 22, 6, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = `900 ${Math.min(34, b.w * .38)}px Nunito, Segoe UI, sans-serif`;
+    g.fillText(n.name, b.x + b.w / 2, b.y + b.h / 2);
+    g.font = `700 ${Math.min(18, b.w * .2)}px Nunito, Segoe UI, sans-serif`;
+    g.globalAlpha = .75; g.fillText(i + 1, b.x + b.w / 2, b.y + b.h / 2 + Math.min(34, b.w * .38)); g.globalAlpha = 1;
+    if (i === next) {
+      g.font = `${Math.min(40, b.w * .5)}px serif`;
+      g.fillText('👇', b.x + b.w / 2, b.y - 22 + Math.sin(t / 200) * 5);
+    }
+    if (Motion.on && camLevel[i] > .05) {
+      g.fillStyle = 'rgba(255,255,255,.35)';
+      g.fillRect(b.x, b.y, b.w, b.h * .45 * Math.min(1, camLevel[i] / .22));
+    }
+    g.restore();
+  });
+
+  // thanh tiến độ bài hát
+  if (mode === 'learn' && song) {
+    const pw = Math.min(600, W - 40), px = (W - pw) / 2, py = H - 20;
+    g.fillStyle = 'rgba(255,255,255,.25)'; roundRect(px, py, pw, 10, 5); g.fill();
+    g.fillStyle = '#ffc93c'; roundRect(px, py, Math.max(10, pw * pos / song.seq.length), 10, 5); g.fill();
+  }
+
+  for (const f of floaters) {
+    f.life -= dt; f.y -= 60 * dt;
+    g.globalAlpha = Math.max(0, f.life);
+    g.fillStyle = '#fff'; g.font = '900 26px Nunito, Segoe UI, sans-serif';
+    g.fillText('♪ ' + f.t, f.x, f.y);
+  }
+  g.globalAlpha = 1;
+  floaters = floaters.filter(f => f.life > 0);
+  parts.draw(g);
+  requestAnimationFrame(frame);
+}
+setMode('free');
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

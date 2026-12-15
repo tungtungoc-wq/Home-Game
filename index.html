@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sân Chơi Nhà Mình</title>
+<meta name="claude:search" content="Bộ mini game giáo dục cho trẻ em bằng tiếng Việt: Bong Bóng Toán (chọc bóng có đáp án đúng), Hứng Chữ Tiếng Anh (hứng chữ cái ghép từ) và Đàn Cầu Vồng (đàn gõ 8 phím, tập bài hát), Nhả Tơ Bắt Nhện (giơ tay làm ký hiệu để bắn tơ bắt nhện theo màu hoặc số tiếng Anh). Chơi bằng chạm, chuột, bàn phím hoặc vẫy tay trước camera. Màu sắc tươi sáng, kiểu trò chơi gia đình cho bé học toán, tiếng Anh và âm nhạc.">
+<link rel="stylesheet" href="shared/style.css">
+<style>
+  body { background: radial-gradient(circle at 20% 0%, #ffe3ef, transparent 45%), radial-gradient(circle at 90% 10%, #d9f4ff, transparent 40%), var(--bg); min-height: 100%; }
+  main { max-width: 1040px; margin: 0 auto; padding: 2.5rem 1.2rem 3rem; }
+  header { text-align: center; margin-bottom: 2rem; }
+  header h1 { font-size: clamp(2.2rem, 6vw, 3.6rem); font-weight: 900; letter-spacing: -.02em; }
+  header h1 span { color: var(--pink); }
+  header p { color: var(--muted); font-size: 1.15rem; max-width: 640px; margin: 0 auto; line-height: 1.5; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 1.2rem; }
+  .card {
+    display: flex; flex-direction: column; text-decoration: none; color: var(--ink);
+    background: #fff; border-radius: var(--radius); overflow: hidden;
+    box-shadow: 0 8px 0 rgba(43,35,80,.1); transition: transform .15s;
+  }
+  .card:hover { transform: translateY(-4px) rotate(-.4deg); }
+  .card:focus-visible { outline: 4px solid var(--yellow); outline-offset: 4px; }
+  .art { height: 150px; display: grid; place-items: center; font-size: 4.5rem; }
+  .body { padding: 1.1rem 1.2rem 1.3rem; display: flex; flex-direction: column; gap: .5rem; flex: 1; }
+  .body h2 { font-size: 1.5rem; font-weight: 900; margin: 0; }
+  .body p { margin: 0; color: var(--muted); line-height: 1.45; flex: 1; }
+  .tags { display: flex; gap: .4rem; flex-wrap: wrap; }
+  .tag { font-size: .8rem; font-weight: 800; padding: .25em .7em; border-radius: 999px; background: #f1edff; color: #5a45b5; }
+  .play { align-self: flex-start; margin-top: .4rem; }
+  .tips { margin-top: 2.2rem; background: #fff; border-radius: var(--radius); padding: 1.2rem 1.4rem; box-shadow: 0 6px 0 rgba(43,35,80,.08); }
+  .tips h3 { font-size: 1.2rem; }
+  .tips ul { margin: .3rem 0 0; padding-left: 1.2rem; color: var(--muted); line-height: 1.7; }
+  @media (prefers-reduced-motion: reduce) { .card { transition: none; } .card:hover { transform: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Sân Chơi <span>Nhà Mình</span></h1>
+    <p>Mini game cho bé và cả nhà: chạm, gõ, hoặc bật camera để vẫy tay và nhún nhảy. Vừa chơi vừa học toán, tiếng Anh và âm nhạc.</p>
+  </header>
+
+  <section class="grid" aria-label="Danh sách trò chơi">
+    <a class="card" href="games/bong-bong-toan.html">
+      <div class="art" style="background:linear-gradient(#bde3ff,#fff3d6)">🎈</div>
+      <div class="body">
+        <h2>Bong Bóng Toán</h2>
+        <p>Bóng bay mang số bay lên. Chọc vỡ quả bóng có đáp án đúng trước khi hết giờ! Có 3 mức từ lớp 1 đến lớp 3.</p>
+        <div class="tags"><span class="tag">Học toán</span><span class="tag">Vẫy tay</span><span class="tag">90 giây</span></div>
+        <span class="btn green small play">Chơi ngay →</span>
+      </div>
+    </a>
+
+    <a class="card" href="games/hung-chu.html">
+      <div class="art" style="background:radial-gradient(circle at 50% 0%,#3b2f7a,#160f33)">🧺</div>
+      <div class="body">
+        <h2>Hứng Chữ Tiếng Anh</h2>
+        <p>Chữ cái rơi như sao băng. Di chuyển giỏ để hứng đúng từng chữ, ghép thành từ tiếng Anh, rồi nghe máy đọc từ đó.</p>
+        <div class="tags"><span class="tag">Tiếng Anh</span><span class="tag">Bước trái phải</span><span class="tag">40 từ</span></div>
+        <span class="btn orange small play">Chơi ngay →</span>
+      </div>
+    </a>
+
+    <a class="card" href="games/dan-cau-vong.html">
+      <div class="art" style="background:linear-gradient(90deg,#ff4d6d,#ff8c42,#ffc93c,#7bd389,#2ec4b6,#4d7cfe,#9b5de5)">🎹</div>
+      <div class="body">
+        <h2>Đàn Cầu Vồng</h2>
+        <p>Cây đàn gõ 8 phím bảy sắc cầu vồng. Chơi tự do, hoặc tập đàn bài "Lấp Lánh Ngôi Sao" theo phím sáng.</p>
+        <div class="tags"><span class="tag">Âm nhạc</span><span class="tag">Vẫy tay</span><span class="tag">4 bài</span></div>
+        <span class="btn purple small play">Chơi ngay →</span>
+      </div>
+    </a>
+    <a class="card" href="games/nha-to.html">
+      <div class="art" style="background:linear-gradient(#fdf0d5,#e9bf8a)">🕷️</div>
+      <div class="body">
+        <h2>Nhả Tơ Bắt Nhện</h2>
+        <p>Giơ tay làm ký hiệu 🤟 trước camera để nhả tơ, bắt đúng con nhện được gọi tên: màu sắc hoặc số đếm tiếng Anh.</p>
+        <div class="tags"><span class="tag">Tiếng Anh</span><span class="tag">Nhận diện bàn tay</span><span class="tag">60 giây</span></div>
+        <span class="btn pink small play">Chơi ngay →</span>
+      </div>
+    </a>
+  </section>
+
+  <section class="tips">
+    <h3>📺 Mẹo chơi cùng bé</h3>
+    <ul>
+      <li>Mọi game đều chơi được bằng chuột, ngón tay hoặc bàn phím. Camera là tuỳ chọn.</li>
+      <li>Muốn dùng camera: mở game bằng file <b>Mo-San-Choi.bat</b> trong thư mục game (trang chạy ở localhost). Trang xem thử trên claude.ai không cho dùng camera.</li>
+      <li>Khi bật camera: đứng cách máy 1–2 mét, chỗ đủ sáng, phía sau càng ít người đi lại càng tốt.</li>
+      <li>Hình từ camera chỉ được xử lý ngay trên máy này, không gửi đi đâu và không lưu lại.</li>
+      <li>Nối máy với TV qua HDMI để cả nhà cùng chơi trên màn hình lớn.</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>

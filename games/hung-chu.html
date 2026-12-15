@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hứng Chữ Tiếng Anh</title>
+<link rel="stylesheet" href="../shared/style.css">
+</head>
+<body class="game-page night">
+<canvas id="c" class="game" aria-label="Màn chơi hứng chữ"></canvas>
+
+<div class="topbar">
+  <a class="btn small ghost" href="../index.html">← Sân chơi</a>
+  <div class="hud-right">
+    <span class="chip" id="hearts" aria-label="Số mạng">❤️❤️❤️</span>
+    <span class="chip">⭐ <b id="score">0</b></span>
+    <button class="btn small" id="cam">📷 Bật camera</button>
+  </div>
+</div>
+
+<div class="overlay" id="start">
+  <div class="panel">
+    <div class="big-emoji">🧺</div>
+    <h1>Hứng Chữ Tiếng Anh</h1>
+    <p>Chữ cái rơi từ trên trời xuống. Bé di chuyển giỏ để hứng <b>đúng chữ tiếp theo</b> của từ tiếng Anh. Hứng nhầm chữ sẽ mất một tim ❤️.</p>
+    <p>Điều khiển: rê chuột hoặc ngón tay, phím ← →, hoặc bật camera rồi bước sang trái, sang phải.</p>
+    <div class="choices">
+      <button class="btn green" data-level="1">Dễ<small>Từ 3 chữ cái</small></button>
+      <button class="btn orange" data-level="2">Vừa<small>Từ 3–4 chữ cái</small></button>
+      <button class="btn pink" data-level="3">Khó<small>Từ 4–5 chữ cái</small></button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="end">
+  <div class="panel">
+    <div class="big-emoji">🌟</div>
+    <h1>Hết tim rồi!</h1>
+    <p>Bé ghép được <b id="words">0</b> từ, được <b id="final">0</b> điểm.</p>
+    <p id="learned"></p>
+    <p id="best"></p>
+    <div class="row">
+      <button class="btn green" id="again">Chơi lại</button>
+      <button class="btn ghost" id="change">Đổi mức</button>
+    </div>
+  </div>
+</div>
+
+<script src="../shared/kit.js"></script>
+<script>
+const { Sfx, Say, Motion, camButton, fitCanvas, Particles, best } = Kit;
+const $ = id => document.getElementById(id);
+const cv = $('c'), g = fitCanvas(cv);
+
+const WORDS = [
+  ['cat', '🐱', 'con mèo'], ['dog', '🐶', 'con chó'], ['sun', '☀️', 'mặt trời'], ['pig', '🐷', 'con lợn'],
+  ['cow', '🐮', 'con bò'], ['bee', '🐝', 'con ong'], ['egg', '🥚', 'quả trứng'], ['hat', '🎩', 'cái mũ'],
+  ['bus', '🚌', 'xe buýt'], ['car', '🚗', 'ô tô'], ['fox', '🦊', 'con cáo'], ['owl', '🦉', 'con cú'],
+  ['ant', '🐜', 'con kiến'], ['bed', '🛏️', 'cái giường'], ['key', '🔑', 'chìa khoá'], ['cup', '🥤', 'cái cốc'],
+  ['fish', '🐟', 'con cá'], ['bird', '🐦', 'con chim'], ['frog', '🐸', 'con ếch'], ['duck', '🦆', 'con vịt'],
+  ['lion', '🦁', 'sư tử'], ['star', '⭐', 'ngôi sao'], ['moon', '🌙', 'mặt trăng'], ['cake', '🎂', 'bánh kem'],
+  ['ball', '⚽', 'quả bóng'], ['book', '📖', 'quyển sách'], ['tree', '🌳', 'cái cây'], ['milk', '🥛', 'sữa'],
+  ['bear', '🐻', 'con gấu'], ['apple', '🍎', 'quả táo'], ['horse', '🐴', 'con ngựa'], ['tiger', '🐯', 'con hổ'],
+  ['mouse', '🐭', 'con chuột'], ['house', '🏠', 'ngôi nhà'], ['train', '🚆', 'tàu hoả'], ['grape', '🍇', 'quả nho'],
+  ['snake', '🐍', 'con rắn'], ['zebra', '🦓', 'ngựa vằn'], ['whale', '🐳', 'cá voi'], ['robot', '🤖', 'người máy'],
+];
+const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const LETTER_COLORS = ['#ff5d8f', '#ffc93c', '#2ec4b6', '#6f97ff', '#b07cf0', '#ff8c42'];
+const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+const pick = arr => arr[rnd(0, arr.length - 1)];
+
+let level = 1, pool = [], word = null, got = 0, letters = [], parts = new Particles();
+let hearts = 3, score = 0, done = [], playing = false, spawnT = 0, last = 0, msg = null, shake = 0;
+let basket = { x: innerWidth / 2, target: innerWidth / 2, w: 150 };
+const keys = {};
+
+function pickPool() {
+  pool = WORDS.filter(([w]) => level === 1 ? w.length === 3 : level === 2 ? w.length <= 4 : w.length >= 4);
+}
+function nextWord() {
+  let w;
+  do { w = pick(pool); } while (pool.length > 1 && word && w[0] === word.en);
+  word = { en: w[0].toUpperCase(), emoji: w[1], vi: w[2] };
+  got = 0;
+  letters = [];
+  Say(w[0], 'en-US', .8);
+}
+
+function spawn() {
+  const need = word.en[got];
+  const onScreen = letters.some(l => l.ch === need);
+  const ch = (!onScreen && Math.random() < .6) || Math.random() < .35 ? need : pick(ABC.replace(need, '').split(''));
+  const speed = [110, 140, 170][level - 1] + got * 6;
+  letters.push({ ch, x: rnd(40, innerWidth - 40), y: -40, vy: speed * (.85 + Math.random() * .3), rot: Math.random() * 6, color: pick(LETTER_COLORS) });
+}
+
+function catchLetter(l) {
+  const need = word.en[got];
+  if (l.ch === need) {
+    got++;
+    Sfx.pop();
+    parts.burst(l.x, l.y, l.color, 12);
+    score += 5;
+    if (got === word.en.length) {
+      score += word.en.length * 10;
+      done.push(word);
+      Sfx.win();
+      parts.burst(innerWidth / 2, innerHeight * .25, '#ffc93c', 40);
+      msg = { t: `${word.en} = ${word.vi}`, life: 2 };
+      Say(word.en.toLowerCase(), 'en-US', .8);
+      setTimeout(() => { if (playing) nextWord(); }, 1200);
+    }
+  } else {
+    hearts--;
+    shake = .4;
+    Sfx.buzz();
+    msg = { t: `Cần chữ ${need}`, life: 1.2 };
+    $('hearts').textContent = hearts > 0 ? '❤️'.repeat(hearts) : '💔';
+    if (hearts <= 0) endGame();
+  }
+  $('score').textContent = score;
+}
+
+function startGame(lv) {
+  level = lv; hearts = 3; score = 0; done = []; msg = null; spawnT = 0;
+  pickPool();
+  $('hearts').textContent = '❤️❤️❤️';
+  $('score').textContent = 0;
+  $('start').classList.add('hidden');
+  $('end').classList.add('hidden');
+  Sfx.unlock();
+  word = null;
+  nextWord();
+  playing = true;
+}
+function endGame() {
+  playing = false;
+  const r = best('hung-chu-' + level, score);
+  $('words').textContent = done.length;
+  $('final').textContent = score;
+  $('learned').textContent = done.length ? 'Từ đã học: ' + done.map(w => `${w.emoji} ${w.en.toLowerCase()}`).join(', ') : '';
+  $('best').textContent = r.isNew ? '🎉 Kỷ lục mới!' : `Kỷ lục mức này: ${r.best} điểm`;
+  setTimeout(() => $('end').classList.remove('hidden'), 500);
+}
+
+document.querySelectorAll('[data-level]').forEach(b => b.addEventListener('click', () => startGame(+b.dataset.level)));
+$('again').addEventListener('click', () => startGame(level));
+$('change').addEventListener('click', () => { $('end').classList.add('hidden'); $('start').classList.remove('hidden'); });
+camButton($('cam'));
+
+cv.addEventListener('pointermove', e => { basket.target = e.clientX; });
+cv.addEventListener('pointerdown', e => { Sfx.unlock(); basket.target = e.clientX; });
+addEventListener('keydown', e => { keys[e.key] = true; });
+addEventListener('keyup', e => { keys[e.key] = false; });
+
+function roundRect(x, y, w, h, r) {
+  g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+
+function drawWordPanel(W) {
+  const n = word.en.length, box = Math.min(64, (W - 160) / n - 10);
+  const total = n * (box + 10) - 10, y = 70;
+  g.font = `${box * 1.3}px serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(word.emoji, W / 2 - total / 2 - box * .9, y + box / 2);
+  for (let i = 0; i < n; i++) {
+    const x = W / 2 - total / 2 + i * (box + 10);
+    roundRect(x, y, box, box, 12);
+    g.fillStyle = i < got ? '#ffc93c' : i === got ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.35)';
+    g.fill();
+    if (i === got) { g.strokeStyle = '#ff5d8f'; g.lineWidth = 4; g.stroke(); }
+    g.fillStyle = '#2b2350';
+    g.font = `900 ${box * .62}px Nunito, Segoe UI, sans-serif`;
+    g.fillText(i < got ? word.en[i] : '', x + box / 2, y + box / 2 + 2);
+  }
+  g.fillStyle = 'rgba(255,255,255,.8)';
+  g.font = `700 ${Math.max(16, box * .34)}px Nunito, Segoe UI, sans-serif`;
+  g.fillText(word.vi, W / 2, y + box + 22);
+}
+
+function frame(t) {
+  const dt = last ? Math.min(.05, (t - last) / 1000) : 0;
+  last = t;
+  const W = innerWidth, H = innerHeight;
+  basket.w = Math.max(110, Math.min(180, W / 6));
+  const by = H - 70;
+
+  if (playing) {
+    if (keys.ArrowLeft) basket.target -= 600 * dt;
+    if (keys.ArrowRight) basket.target += 600 * dt;
+    const c = Motion.centroid();
+    if (c) basket.target = c.x;
+    basket.target = Math.max(basket.w / 2, Math.min(W - basket.w / 2, basket.target));
+    basket.x += (basket.target - basket.x) * Math.min(1, dt * 12);
+
+    spawnT -= dt;
+    if (spawnT <= 0 && got < word.en.length) { spawn(); spawnT = [1.1, .95, .8][level - 1]; }
+    for (const l of letters) {
+      l.y += l.vy * dt;
+      l.rot += dt;
+      if (!l.caught && l.y > by - 20 && l.y < by + 20 && Math.abs(l.x - basket.x) < basket.w / 2) {
+        l.caught = true;
+        catchLetter(l);
+        if (!playing) break;
+      }
+    }
+    letters = letters.filter(l => !l.caught && l.y < H + 50);
+  }
+  parts.update(dt);
+  shake = Math.max(0, shake - dt);
+
+  g.clearRect(0, 0, W, H);
+  // sao lấp lánh
+  g.fillStyle = 'rgba(255,255,255,.5)';
+  for (let i = 0; i < 40; i++) {
+    const sx = (i * 197) % W, sy = (i * 113) % H, tw = .5 + .5 * Math.sin(t / 600 + i);
+    g.globalAlpha = .2 + tw * .5; g.fillRect(sx, sy, 2, 2);
+  }
+  g.globalAlpha = 1;
+
+  if (word) drawWordPanel(W);
+
+  for (const l of letters) {
+    g.save(); g.translate(l.x, l.y); g.rotate(Math.sin(l.rot) * .2);
+    g.fillStyle = l.color;
+    g.beginPath(); g.arc(0, 0, 30, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff'; g.font = '900 34px Nunito, Segoe UI, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(l.ch, 0, 2);
+    g.restore();
+  }
+
+  // giỏ
+  const sx = shake > 0 ? Math.sin(t / 20) * 8 : 0;
+  g.save(); g.translate(basket.x + sx, by);
+  g.fillStyle = '#c98b4b';
+  g.beginPath(); g.moveTo(-basket.w / 2, -10); g.lineTo(basket.w / 2, -10); g.lineTo(basket.w * .4, 40); g.lineTo(-basket.w * .4, 40); g.closePath(); g.fill();
+  g.strokeStyle = '#8a5a2b'; g.lineWidth = 3;
+  for (let i = -2; i <= 2; i++) { g.beginPath(); g.moveTo(i * basket.w / 6, -10); g.lineTo(i * basket.w / 7.5, 40); g.stroke(); }
+  g.fillStyle = '#e8a861'; roundRect(-basket.w / 2 - 6, -18, basket.w + 12, 14, 7); g.fill();
+  g.restore();
+
+  parts.draw(g);
+  if (msg) {
+    msg.life -= dt;
+    g.globalAlpha = Math.max(0, Math.min(1, msg.life * 2));
+    g.font = `900 ${Math.max(26, Math.min(48, W / 18))}px Nunito, Segoe UI, sans-serif`;
+    g.textAlign = 'center'; g.fillStyle = '#ffc93c';
+    g.fillText(msg.t, W / 2, H * .45);
+    g.globalAlpha = 1;
+    if (msg.life <= 0) msg = null;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
